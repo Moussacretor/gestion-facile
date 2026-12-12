@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Environnement virtuel
+venv/
+env/
+.venv/
+
+# Fichiers sensibles
+.env
+.env.*
+
+# Django
+*.log
+db.sqlite3
+staticfiles/
+
+# Node.js
+node_modules/
+dist/
+
+# Éditeurs
+.vscode/
+.idea/
+
+# Système
+.DS_Store
+Thumbs.db
