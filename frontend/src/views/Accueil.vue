@@ -8,289 +8,253 @@
       </div>
 
 
-  <button class="bouton-profil" title="Profil utilisateur">
-    G
-  </button>
-</header>
-
-<main class="contenu">
-  <section class="banniere">
-    <div>
-      <strong>Journée d'essai</strong>
-      <p>Découvrez les fonctionnalités de votre application.</p>
-    </div>
-    <span class="badge">Essai</span>
-  </section>
-
-  <section class="section">
-    <h2>Ma trésorerie</h2>
-
-    <div class="grille tresorerie">
-      <article class="carte solde-principal">
-        <p>Total trésorerie</p>
-        <h3>{{ fcfa(450000) }}</h3>
-        <span>Ensemble des comptes</span>
-      </article>
-
-      <article class="carte">
-        <p>Caisse</p>
-        <h3>{{ fcfa(175000) }}</h3>
-        <span class="indicateur vert">● Disponible</span>
-      </article>
-
-      <article class="carte">
-        <p>Banque</p>
-        <h3>{{ fcfa(200000) }}</h3>
-        <span>Compte bancaire</span>
-      </article>
-
-      <article class="carte">
-        <p>Mobile Money</p>
-        <h3>{{ fcfa(75000) }}</h3>
-        <span>Portefeuille mobile</span>
-      </article>
-    </div>
-  </section>
-
-  <section class="section">
-    <h2>Activité commerciale</h2>
-
-    <div class="grille indicateurs">
-      <article class="carte">
-        <p>Ventes du jour</p>
-        <h3>{{ fcfa(85000) }}</h3>
-        <span>Depuis minuit</span>
-      </article>
-
-      <article class="carte">
-        <p>Ventes du mois</p>
-        <h3>{{ fcfa(1250000) }}</h3>
-        <span>Chiffre d'affaires</span>
-      </article>
-
-      <article class="carte">
-        <p>Achats du mois</p>
-        <h3>{{ fcfa(680000) }}</h3>
-        <span>Approvisionnements</span>
-      </article>
-
-      <article class="carte">
-        <p>Valeur du stock</p>
-        <h3>{{ fcfa(valeurTotaleStock) }}</h3>
-        <span>Valorisation au coût d'achat</span>
-      </article>
-    </div>
-  </section>
-  <hr>
-
-  //affichacge reel du stock
-  <section class="section">
-    <h2>État du stock</h2>
-
-    <div v-if="chargementArticles" class="carte">
-      Chargement des statistiques du stock...
-    </div>
-
-    <div v-else-if="erreurArticles" class="carte">
-      {{ erreurArticles }}
-    </div>
-
-    <div v-else class="grille indicateurs">
-
-      <article class="carte">
-        <p>Articles enregistrés</p>
-        <h3>{{ articlesEnregistres }}</h3>
-        <span>Total des articles actifs</span>
-      </article>
-
-      <article class="carte">
-        <p>Articles disponibles</p>
-        <h3 class="indicateur-positif">
-          {{ articlesDisponibles }}
-        </h3>
-        <span>Stock supérieur à zéro</span>
-      </article>
-
-      <article class="carte">
-        <p>Articles en rupture</p>
-        <h3 class="montant-rouge">
-          {{ articlesEnRupture }}
-        </h3>
-        <span>Stock égal à zéro</span>
-      </article>
-
-      <article class="carte">
-        <p>Articles en alerte</p>
-        <h3 class="montant-orange">
-          {{ articlesEnAlerte }}
-        </h3>
-        <span>Sous le seuil minimum</span>
-      </article>
-
-      <article class="carte">
-        <p>Valeur totale du stock</p>
-        <h3>{{ fcfa(valeurTotaleStock) }}</h3>
-        <span>Valorisation au coût d'achat</span>
-      </article>
-
-    </div>
-  </section>
-  <hr>
-  <section class="section">
-    <h2>Mouvements de stock</h2>
-
-    <div class="grille indicateurs">
-      <article class="carte">
-        <p>Nombre d'entrées</p>
-        <h3 class="indicateur-positif">{{ nombreEntrees }}</h3>
-        <span>Opérations enregistrées</span>
-      </article>
-
-      <article class="carte">
-        <p>Nombre de sorties</p>
-        <h3 class="montant-rouge">{{ nombreSorties }}</h3>
-        <span>Opérations enregistrées</span>
-      </article>
-
-      <article class="carte">
-        <p>Quantité totale entrée</p>
-        <h3>{{ quantiteEntree }}</h3>
-        <span>Unités enregistrées</span>
-      </article>
-
-      <article class="carte">
-        <p>Quantité totale sortie</p>
-        <h3>{{ quantiteSortie }}</h3>
-        <span>Unités enregistrées</span>
-      </article>
-    </div>
-
-    <article class="carte historique-accueil">
-      <div class="entete-carte">
-        <div>
-          <h3>Derniers mouvements</h3>
-          <p>Les cinq opérations les plus récentes</p>
-        </div>
-      </div>
-
-      <div v-if="chargementMouvements" class="etat-accueil">
-        Chargement des mouvements...
-      </div>
-
-      <div v-else-if="derniersMouvements.length === 0" class="etat-accueil">
-        Aucun mouvement enregistré.
-      </div>
-
-      <div v-else class="tableau-accueil">
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Article</th>
-              <th>Type</th>
-              <th>Quantité</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <tr v-for="mouvement in derniersMouvements" :key="mouvement.id">
-              <td>{{ formaterDateMouvement(mouvement.date_mouvement) }}</td>
-              <td>{{ mouvement.article_nom }}</td>
-              <td>
-                <span
-                  class="badge-mouvement"
-                  :class="mouvement.type_mouvement === 'ENTREE'
-                    ? 'mouvement-entree'
-                    : 'mouvement-sortie'"
-                >
-                  {{ mouvement.type_mouvement_libelle }}
-                </span>
-              </td>
-              <td>{{ mouvement.quantite }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </article>
-  </section>
-
-  <hr>
-  <section class="section">
-    <h2>Créances et dettes</h2>
-
-    <div class="grille deux-colonnes">
-      <article class="carte">
-        <p>À recevoir des clients</p>
-        <h3 class="montant-orange">{{ fcfa(185000) }}</h3>
-        <span>Créances clients</span>
-      </article>
-
-      <article class="carte">
-        <p>À payer aux fournisseurs</p>
-        <h3 class="montant-rouge">{{ fcfa(125000) }}</h3>
-        <span>Dettes fournisseurs</span>
-      </article>
-    </div>
-  </section>
-
-  <section class="section">
-    <h2>Évolution des ventes</h2>
-
-    <article class="carte graphique">
-      <div class="entete-carte">
-        <div>
-          <h3>Les 30 derniers jours</h3>
-          <p>Suivi du chiffre d'affaires</p>
-        </div>
-        <span class="etiquette">30 jours</span>
-      </div>
-
-      <div class="graphique-vide">
-        <span class="graphique-icone">▥</span>
-        <p>Le graphique sera disponible lorsque les données seront connectées.</p>
-      </div>
-
-      <button class="bouton-secondaire" @click="messageGraphique">
-        Voir les chiffres
+      <button class="bouton-profil" title="Profil utilisateur">
+        G
       </button>
-    </article>
-  </section>
+    </header>
 
-  <section class="section">
-    <h2>Ventes et achats</h2>
-
-    <article class="carte graphique">
-      <div class="entete-carte">
+    <main class="contenu">
+      <section class="banniere">
         <div>
-          <h3>Comparaison mensuelle</h3>
-          <p>Sur les six derniers mois</p>
+          <strong>Journée d'essai</strong>
+          <p>Découvrez les fonctionnalités de votre application.</p>
         </div>
-        <span class="etiquette">6 mois</span>
-      </div>
+        <span class="badge">Essai</span>
+      </section>
 
-      <div class="graphique-vide">
-        <span class="graphique-icone">▥</span>
-        <p>La comparaison apparaîtra après la connexion des données.</p>
-      </div>
+      <section class="section">
+        <h2>Ma trésorerie</h2>
 
-      <button class="bouton-secondaire" @click="messageGraphique">
-        Voir les chiffres
-      </button>
-    </article>
-  </section>
-</main>
+        <div class="grille tresorerie">
+          <article class="carte solde-principal">
+            <p>Total trésorerie</p>
+            <h3>{{ fcfa(450000) }}</h3>
+            <span>Ensemble des comptes</span>
+          </article>
 
-<Navigation />
+          <article class="carte">
+            <p>Caisse</p>
+            <h3>{{ fcfa(175000) }}</h3>
+            <span class="indicateur vert">● Disponible</span>
+          </article>
 
-<div v-if="notification" class="notification" role="status">
-  {{ notification }}
-</div>
+          <article class="carte">
+            <p>Banque</p>
+            <h3>{{ fcfa(200000) }}</h3>
+            <span>Compte bancaire</span>
+          </article>
+
+          <article class="carte">
+            <p>Mobile Money</p>
+            <h3>{{ fcfa(75000) }}</h3>
+            <span>Portefeuille mobile</span>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>Activité commerciale</h2>
+
+        <div class="grille indicateurs">
+          <article class="carte">
+            <p>Ventes du jour</p>
+            <h3>{{ fcfa(85000) }}</h3>
+            <span>Depuis minuit</span>
+          </article>
+
+          <article class="carte">
+            <p>Ventes du mois</p>
+            <h3>{{ fcfa(1250000) }}</h3>
+            <span>Chiffre d'affaires</span>
+          </article>
+
+          <article class="carte">
+            <p>Achats du mois</p>
+            <h3>{{ fcfa(680000) }}</h3>
+            <span>Approvisionnements</span>
+          </article>
+
+          <article class="carte">
+            <p>Valeur du stock</p>
+            <h3>{{ fcfa(valeurTotaleStock) }}</h3>
+            <span>Valorisation au coût d'achat</span>
+          </article>
+        </div>
+      </section>
+      <hr>
+
+      //affichacge reel du stock
+      <section class="section">
+        <h2>État du stock</h2>
+
+        <div v-if="chargementArticles" class="carte">
+          Chargement des statistiques du stock...
+        </div>
+
+        <div v-else-if="erreurArticles" class="carte">
+          {{ erreurArticles }}
+        </div>
+
+        <div v-else class="grille indicateurs">
+
+          <article class="carte">
+            <p>Articles enregistrés</p>
+            <h3>{{ articlesEnregistres }}</h3>
+            <span>Total des articles actifs</span>
+          </article>
+
+          <article class="carte">
+            <p>Articles disponibles</p>
+            <h3 class="indicateur-positif">
+              {{ articlesDisponibles }}
+            </h3>
+            <span>Stock supérieur à zéro</span>
+          </article>
+
+          <article class="carte">
+            <p>Articles en rupture</p>
+            <h3 class="montant-rouge">
+              {{ articlesEnRupture }}
+            </h3>
+            <span>Stock égal à zéro</span>
+          </article>
+
+          <article class="carte">
+            <p>Articles en alerte</p>
+            <h3 class="montant-orange">
+              {{ articlesEnAlerte }}
+            </h3>
+            <span>Sous le seuil minimum</span>
+          </article>
+
+          <article class="carte">
+            <p>Valeur totale du stock</p>
+            <h3>{{ fcfa(valeurTotaleStock) }}</h3>
+            <span>Valorisation au coût d'achat</span>
+          </article>
+
+        </div>
+      </section>
+      <hr>
+      <section class="section">
+        <h2>Mouvements de stock</h2>
+
+        <div class="grille indicateurs">
+          <article class="carte">
+            <p>Nombre d'entrées</p>
+            <h3 class="indicateur-positif">{{ nombreEntrees }}</h3>
+            <span>Opérations enregistrées</span>
+          </article>
+
+          <article class="carte">
+            <p>Nombre de sorties</p>
+            <h3 class="montant-rouge">{{ nombreSorties }}</h3>
+            <span>Opérations enregistrées</span>
+          </article>
+
+          <article class="carte">
+            <p>Quantité totale entrée</p>
+            <h3>{{ quantiteEntree }}</h3>
+            <span>Unités enregistrées</span>
+          </article>
+
+          <article class="carte">
+            <p>Quantité totale sortie</p>
+            <h3>{{ quantiteSortie }}</h3>
+            <span>Unités enregistrées</span>
+          </article>
+        </div>
+
+        <article class="carte historique-accueil">
+          <div class="entete-carte">
+            <div>
+              <h3>Derniers mouvements</h3>
+              <p>Les cinq opérations les plus récentes</p>
+            </div>
+          </div>
+
+          <div v-if="chargementMouvements" class="etat-accueil">
+            Chargement des mouvements...
+          </div>
+
+          <div v-else-if="derniersMouvements.length === 0" class="etat-accueil">
+            Aucun mouvement enregistré.
+          </div>
+
+          <div v-else class="tableau-accueil">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Article</th>
+                  <th>Type</th>
+                  <th>Quantité</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                <tr v-for="mouvement in derniersMouvements" :key="mouvement.id">
+                  <td>{{ formaterDateMouvement(mouvement.date_mouvement) }}</td>
+                  <td>{{ mouvement.article_nom }}</td>
+                  <td>
+                    <span class="badge-mouvement" :class="mouvement.type_mouvement === 'ENTREE'
+                      ? 'mouvement-entree'
+                      : 'mouvement-sortie'">
+                      {{ mouvement.type_mouvement_libelle }}
+                    </span>
+                  </td>
+                  <td>{{ mouvement.quantite }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <hr>
+      <section class="section">
+        <h2>Créances et dettes</h2>
+
+        <div class="grille deux-colonnes">
+          <article class="carte">
+            <p>À recevoir des clients</p>
+            <h3 class="montant-orange">{{ fcfa(185000) }}</h3>
+            <span>Créances clients</span>
+          </article>
+
+          <article class="carte">
+            <p>À payer aux fournisseurs</p>
+            <h3 class="montant-rouge">{{ fcfa(125000) }}</h3>
+            <span>Dettes fournisseurs</span>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <GraphiqueVentes :ventes="ventes" />
+      </section>
+
+      <section class="section">
+        <GraphiqueComparaison :donnees="comparaisonMensuelle" />
+      </section>
+
+    </main>
+
+    <Navigation />
+
+    <div v-if="notification" class="notification" role="status">
+      {{ notification }}
+    </div>
 
 
   </div>
 </template>
 
 <script setup>
+
+import GraphiqueComparaison from '../components/graphiques/GraphiqueComparaison.vue'
+import GraphiqueVentes from '../components/graphiques/GraphiqueVentes.vue'
+
 // Recuperer les article depuis django
 import { computed, ref, onMounted } from 'vue'
 import Navigation from '../components/Navigation.vue'
@@ -299,6 +263,16 @@ import api from '../services/api'
 const notification = ref('')
 
 const articles = ref([])
+
+// Ventes récupérées depuis Django
+const ventes = ref([])
+const chargementVentes = ref(false)
+const erreurVentes = ref('')
+
+// achat depuis django
+const achats = ref([])
+const chargementAchats = ref(false)
+const erreurAchats = ref('')
 
 const mouvements = ref([])
 const chargementMouvements = ref(false)
@@ -323,6 +297,46 @@ async function chargerArticles() {
     erreurArticles.value = 'Impossible de charger les articles.'
   } finally {
     chargementArticles.value = false
+  }
+}
+
+// Charger les ventes depuis Django
+async function chargerVentes() {
+  chargementVentes.value = true
+  erreurVentes.value = ''
+
+  try {
+    const reponse = await api.get('ventes/')
+
+    ventes.value = Array.isArray(reponse.data)
+      ? reponse.data
+      : reponse.data.results || []
+
+  } catch (erreur) {
+    console.error('Erreur de chargement des ventes :', erreur)
+    erreurVentes.value = 'Impossible de charger les ventes.'
+  } finally {
+    chargementVentes.value = false
+  }
+}
+
+// Charger les achats depuis Django
+async function chargerAchats() {
+  chargementAchats.value = true
+  erreurAchats.value = ''
+
+  try {
+    const reponse = await api.get('achats/')
+
+    achats.value = Array.isArray(reponse.data)
+      ? reponse.data
+      : reponse.data.results || []
+
+  } catch (erreur) {
+    console.error('Erreur de chargement des achats :', erreur)
+    erreurAchats.value = 'Impossible de charger les achats.'
+  } finally {
+    chargementAchats.value = false
   }
 }
 
@@ -426,6 +440,64 @@ function formaterDateMouvement(date) {
 onMounted(() => {
   chargerArticles()
   chargerMouvements()
+  chargerVentes()
+  chargerAchats()
+})
+
+
+// Préparer les données mensuelles des ventes et achats
+const comparaisonMensuelle = computed(() => {
+  const resultat = []
+  const aujourdHui = new Date()
+
+  for (let i = 5; i >= 0; i--) {
+    const date = new Date(
+      aujourdHui.getFullYear(),
+      aujourdHui.getMonth() - i,
+      1
+    )
+
+    resultat.push({
+      annee: date.getFullYear(),
+      mois: date.getMonth(),
+      nom: date.toLocaleDateString('fr-FR', {
+        month: 'short',
+        year: 'numeric'
+      }),
+      ventes: 0,
+      achats: 0
+    })
+  }
+
+  ventes.value.forEach(vente => {
+    const date = new Date(vente.date_vente)
+
+    const mois = resultat.find(
+      item =>
+        item.annee === date.getFullYear() &&
+        item.mois === date.getMonth()
+    )
+
+    if (mois) {
+      mois.ventes += Number(vente.montant_total) || 0
+    }
+  })
+
+  achats.value.forEach(achat => {
+    const date = new Date(achat.date_achat)
+
+    const mois = resultat.find(
+      item =>
+        item.annee === date.getFullYear() &&
+        item.mois === date.getMonth()
+    )
+
+    if (mois) {
+      mois.achats += Number(achat.montant_total) || 0
+    }
+  })
+
+  return resultat
 })
 
 const dateDuJour = computed(() => {
@@ -455,7 +527,6 @@ function messageGraphique() {
 </script>
 
 <style>
-
 .historique-accueil {
   margin-top: 16px;
   overflow: hidden;
@@ -531,8 +602,8 @@ button {
   color: #15803d;
 }
 
-hr{
-  
+hr {
+
   width: 100%;
   height: 15px;
 }
@@ -623,7 +694,7 @@ hr{
   margin-bottom: 32px;
 }
 
-.section > h2 {
+.section>h2 {
   margin: 0 0 16px;
   font-size: 19px;
 }
@@ -651,7 +722,7 @@ hr{
   box-shadow: 0 3px 12px rgba(15, 23, 42, 0.025);
 }
 
-.carte > p {
+.carte>p {
   margin: 0 0 12px;
   color: #64748b;
   font-size: 13px;
@@ -663,7 +734,7 @@ hr{
   overflow-wrap: anywhere;
 }
 
-.carte > span {
+.carte>span {
   color: #94a3b8;
   font-size: 11px;
 }
@@ -674,8 +745,8 @@ hr{
   color: white;
 }
 
-.solde-principal > p,
-.solde-principal > span {
+.solde-principal>p,
+.solde-principal>span {
   color: #dcfce7;
 }
 

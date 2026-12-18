@@ -333,9 +333,15 @@
 
 
                     <div class="actions-facture">
+
+                        <button class="bouton-facture" @click="modifierVente(venteSelectionnee)">
+                            ✏️ Modifier la vente
+                        </button>
+
                         <button class="bouton-facture" @click="ouvrirFacture(venteSelectionnee.id)">
                             📄 Voir la facture PDF
                         </button>
+
                     </div>
 
 
@@ -347,8 +353,7 @@
 
         <!-- Fenêtre modale d'encaissement -->
         <Transition name="historique">
-            <div v-if="afficherFormulaireEncaissement" class="fond-modal"
-                @click.self="fermerFormulaireEncaissement">
+            <div v-if="afficherFormulaireEncaissement" class="fond-modal" @click.self="fermerFormulaireEncaissement">
                 <div class="modal-vente formulaire-paiement-modal">
 
                     <div class="entete-modal">
@@ -415,7 +420,7 @@
 
 
         <!-- Bouton nouvelle vente -->
-        <button class="bouton-ajouter" @click="afficherFormulaire = true">
+        <button class="bouton-ajouter" @click="ouvrirNouvelleVente">
             +
         </button>
 
@@ -425,7 +430,7 @@
             <div class="modal-vente">
 
                 <div class="entete-modal">
-                    <h2>Nouvelle vente</h2>
+                    <h2>{{ modeModification ? 'Modifier la vente' : 'Nouvelle vente' }}</h2>
 
                     <button @click="afficherFormulaire = false">
                         ×
@@ -488,7 +493,7 @@
 
                     <!-- Cela permettra de saisir le montant reçu, de choisir le mode de paiement et de voir automatiquement le reste à payer -->
 
-                    <div class="paiement-vente">
+                    <div class="paiement-vente" v-if="!modeModification">
 
                         <label>Montant payé (FCFA)</label>
 
@@ -521,7 +526,7 @@
                         </button>
 
                         <button type="button" class="bouton-enregistrer" @click="enregistrerVente">
-                            Enregistrer la vente
+                            {{ modeModification ? 'Enregistrer les modifications' : 'Enregistrer la vente' }}
                         </button>
 
                     </div>
@@ -570,6 +575,12 @@ const clients = ref([])
 const articles = ref([])
 
 const afficherFormulaire = ref(false)
+// Gestion de la modification d'une vente
+const venteEnModification = ref(null)
+
+const modeModification = computed(() => {
+    return venteEnModification.value !== null
+})
 
 const nouvelleVenteData = ref({
     client: null,
@@ -635,9 +646,19 @@ const enregistrerVente = async () => {
                 return
             }
 
-            if (Number(ligne.quantite) > Number(article.stock_disponible)) {
+            // Récupérer l'ancienne quantité de cet article dans la vente
+            const ancienneQuantite = venteEnModification.value
+                ? venteEnModification.value.lignes
+                    .filter(l => Number(l.article) === Number(ligne.article))
+                    .reduce((total, l) => total + Number(l.quantite), 0)
+                : 0
+
+            // Stock réellement disponible pour cette opération
+            const stockDisponible = Number(article.stock_disponible) + ancienneQuantite
+
+            if (Number(ligne.quantite) > stockDisponible) {
                 alert(
-                    `Stock insuffisant pour ${article.nom}. Stock disponible : ${article.stock_disponible}`
+                    `Stock insuffisant pour ${article.nom}. Stock disponible : ${stockDisponible}`
                 )
                 return
             }
@@ -655,12 +676,15 @@ const enregistrerVente = async () => {
         }
 
 
-        // Vérifier le montant payé
+        // Vérifier le montant payé uniquement lors d'une nouvelle vente
         const montantPaye = Number(nouvelleVenteData.value.montant_paye)
 
         if (
-            montantPaye < 0 ||
-            montantPaye > montantTotalNouvelleVente.value
+            !modeModification.value &&
+            (
+                montantPaye < 0 ||
+                montantPaye > montantTotalNouvelleVente.value
+            )
         ) {
             alert('Le montant payé est incorrect.')
             return
@@ -669,24 +693,46 @@ const enregistrerVente = async () => {
         // Préparer les données
         const donnees = {
             client: nouvelleVenteData.value.client,
-            montant_paye: montantPaye,
-            mode_paiement: nouvelleVenteData.value.mode_paiement,
             lignes: nouvelleVenteData.value.lignes.map(ligne => ({
                 article: Number(ligne.article),
                 quantite: Number(ligne.quantite)
             }))
         }
 
-        // Envoyer à Django
-        await api.post('ventes/', donnees)
+        // Mémoriser le mode avant la réinitialisation
+        const modificationEnCours = modeModification.value
 
-        alert('Vente enregistrée avec succès !')
+        // Création ou modification
+        if (modificationEnCours) {
+
+            await api.patch(
+                `ventes/${venteEnModification.value.id}/`,
+                donnees
+            )
+
+        } else {
+
+            donnees.montant_paye = montantPaye
+            donnees.mode_paiement = nouvelleVenteData.value.mode_paiement
+
+            await api.post('ventes/', donnees)
+        }
+
+        // Message de confirmation
+        alert(
+            modificationEnCours
+                ? 'Vente modifiée avec succès !'
+                : 'Vente enregistrée avec succès !'
+        )
 
         // Actualiser les ventes
         await chargerVentes()
 
         // Fermer le formulaire
         afficherFormulaire.value = false
+
+        // Quitter le mode modification
+        venteEnModification.value = null
 
         // Réinitialiser le formulaire
         nouvelleVenteData.value = {
@@ -747,6 +793,45 @@ const ouvrirDetailsVente = (vente) => {
     venteSelectionnee.value = vente
     afficherDetailsVente.value = true
 }
+
+// Préparer la modification d'une vente
+const modifierVente = (vente) => {
+    venteEnModification.value = vente
+
+    nouvelleVenteData.value = {
+        client: vente.client,
+        montant_paye: 0,
+        mode_paiement: vente.mode_paiement || 'ESPECES',
+        lignes: vente.lignes.map(ligne => ({
+            article: ligne.article,
+            quantite: ligne.quantite
+        }))
+    }
+
+    afficherDetailsVente.value = false
+    afficherFormulaire.value = true
+}
+
+
+// Ouvrir un formulaire pour une nouvelle vente
+const ouvrirNouvelleVente = () => {
+    venteEnModification.value = null
+
+    nouvelleVenteData.value = {
+        client: null,
+        montant_paye: 0,
+        mode_paiement: 'ESPECES',
+        lignes: [
+            {
+                article: '',
+                quantite: 1
+            }
+        ]
+    }
+
+    afficherFormulaire.value = true
+}
+
 
 // Préparer le formulaire d'encaissement
 const ouvrirFormulaireEncaissement = () => {
@@ -2021,109 +2106,110 @@ onMounted(() => {
 /* 12 */
 /* Fenêtre modale d'encaissement */
 .formulaire-paiement-modal {
-  max-width: 500px;
-  width: 95%;
+    max-width: 500px;
+    width: 95%;
 }
 
 .resume-paiement {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 15px;
-  margin-bottom: 20px;
-  background: #f0fdfa;
-  border: 1px solid #99f6e4;
-  border-radius: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px;
+    margin-bottom: 20px;
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    border-radius: 10px;
 }
 
 .resume-paiement span {
-  color: #374151;
-  font-weight: 500;
+    color: #374151;
+    font-weight: 500;
 }
 
 .resume-paiement strong {
-  color: #0f9488;
-  font-size: 18px;
+    color: #0f9488;
+    font-size: 18px;
 }
 
 .champ-formulaire {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin-bottom: 17px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 17px;
 }
 
 .champ-formulaire label {
-  font-weight: 600;
-  color: #374151;
-  font-size: 14px;
+    font-weight: 600;
+    color: #374151;
+    font-size: 14px;
 }
 
 .champ-formulaire input,
 .champ-formulaire select,
 .champ-formulaire textarea {
-  width: 100%;
-  padding: 11px;
-  border: 1px solid #d1d5db;
-  border-radius: 8px;
-  font-size: 14px;
-  outline: none;
-  box-sizing: border-box;
+    width: 100%;
+    padding: 11px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 14px;
+    outline: none;
+    box-sizing: border-box;
 }
 
 .champ-formulaire input:focus,
 .champ-formulaire select:focus,
 .champ-formulaire textarea:focus {
-  border-color: #0f9488;
-  box-shadow: 0 0 0 3px rgba(15, 148, 136, 0.1);
+    border-color: #0f9488;
+    box-shadow: 0 0 0 3px rgba(15, 148, 136, 0.1);
 }
 
 .details-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 15px 20px;
-  border-top: 1px solid #e5e7eb;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 15px 20px;
+    border-top: 1px solid #e5e7eb;
 }
 
 .btn-annuler,
 .btn-confirmer {
-  padding: 11px 16px;
-  border: none;
-  border-radius: 8px;
-  font-weight: 600;
-  cursor: pointer;
+    padding: 11px 16px;
+    border: none;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
 }
 
 .btn-annuler {
-  background: #f3f4f6;
-  color: #374151;
+    background: #f3f4f6;
+    color: #374151;
 }
 
 .btn-confirmer {
-  background: #0f9488;
-  color: white;
+    background: #0f9488;
+    color: white;
 }
 
 .btn-confirmer:hover {
-  background: #0d766e;
+    background: #0d766e;
 }
 
 .btn-confirmer:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 /* Animation sur ordinateur */
 @media (hover: hover) and (pointer: fine) {
-  .btn-confirmer,
-  .btn-annuler {
-    transition: 0.2s ease;
-  }
 
-  .btn-confirmer:hover,
-  .btn-annuler:hover {
-    transform: translateY(-2px);
-  }
+    .btn-confirmer,
+    .btn-annuler {
+        transition: 0.2s ease;
+    }
+
+    .btn-confirmer:hover,
+    .btn-annuler:hover {
+        transform: translateY(-2px);
+    }
 }
 </style>

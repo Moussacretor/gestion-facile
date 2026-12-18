@@ -102,6 +102,8 @@ class VenteViewSet(viewsets.ModelViewSet):
     http_method_names = [
         "get",
         "post",
+        "put",
+        "patch",
         "head",
         "options",
     ]
