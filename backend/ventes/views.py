@@ -3,7 +3,6 @@ from django.shortcuts import get_object_or_404
 
 from rest_framework.decorators import action
 from rest_framework import viewsets
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework import status
 
@@ -11,7 +10,10 @@ from .models import Vente, PaiementVente
 from .serializers import VenteSerializer, EncaissementSerializer
 from .factures import generer_facture_pdf
 
-from tresorerie.models import CompteTresorerie, MouvementTresorerie
+from tresorerie.services import enregistrer_paiement_vente
+from utilisateurs.permissions import PermissionEntreprise, obtenir_appartenance_active
+from utilisateurs.tenancy import filtrer_queryset_entreprise
+from utilisateurs.models import AppartenanceEntreprise
 
 
 class VenteViewSet(viewsets.ModelViewSet):
@@ -25,7 +27,31 @@ class VenteViewSet(viewsets.ModelViewSet):
 
     serializer_class = VenteSerializer
 
-    permission_classes = [AllowAny]
+    permission_classes = [PermissionEntreprise]
+
+    def get_queryset(self):
+        """Limite les ventes consultables à l'entreprise active de la session."""
+        appartenance = obtenir_appartenance_active(self.request)
+        return filtrer_queryset_entreprise(
+            self._filtrer_ventes_par_createur(
+                super().get_queryset(), appartenance
+            ),
+            appartenance.entreprise_id if appartenance else None,
+        )
+
+    def _filtrer_ventes_par_createur(self, queryset, appartenance):
+        """Les vendeurs ne voient que leurs ventes; les responsables voient le tenant."""
+        if appartenance and appartenance.role == AppartenanceEntreprise.VENDEUR:
+            return queryset.filter(cree_par=self.request.user)
+        return queryset
+
+    def perform_create(self, serializer):
+        # La relation tenant est imposée par le serveur, pas par l'identifiant reçu.
+        appartenance = obtenir_appartenance_active(self.request)
+        serializer.save(
+            entreprise=appartenance.entreprise,
+            cree_par=self.request.user,
+        )
 
     @action(detail=True, methods=["get"], url_path="facture")
     def facture(self, request, pk=None):
@@ -36,9 +62,13 @@ class VenteViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def paiement(self, request, pk=None):
 
+        # Résout d'abord l'objet via le queryset tenanté et le contrôle vendeur.
+        vente = self.get_object()
+        appartenance = obtenir_appartenance_active(request)
         vente = get_object_or_404(
-            Vente.objects.select_for_update(),
-            pk=pk
+            self.get_queryset().select_for_update(),
+            pk=vente.pk,
+            entreprise_id=appartenance.entreprise_id,
         )
 
         serializer = EncaissementSerializer(data=request.data)
@@ -59,20 +89,6 @@ class VenteViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        types_comptes = {
-            "ESPECES": "CAISSE",
-            "BANQUE": "BANQUE",
-            "MOBILE_MONEY": "MOBILE_MONEY",
-        }
-
-        type_compte = types_comptes[mode_paiement]
-
-        compte = get_object_or_404(
-            CompteTresorerie.objects.select_for_update(),
-            type_compte=type_compte,
-            actif=True
-        )
-
         paiement = PaiementVente.objects.create(
             vente=vente,
             montant=montant,
@@ -80,16 +96,11 @@ class VenteViewSet(viewsets.ModelViewSet):
             observation=observation
         )
 
-        MouvementTresorerie.objects.create(
-            compte=compte,
-            type_mouvement="ENTREE",
-            montant=montant,
-            libelle=f"Paiement de la vente {vente.numero}",
-            paiement_vente=paiement
+        # Un paiement et son mouvement sont enregistrés dans la même transaction.
+        enregistrer_paiement_vente(
+            paiement,
+            entreprise_id=appartenance.entreprise_id,
         )
-
-        compte.solde += montant
-        compte.save(update_fields=["solde"])
 
         vente.montant_paye += montant
         vente.save(update_fields=["montant_paye"])

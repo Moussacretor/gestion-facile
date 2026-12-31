@@ -10,10 +10,13 @@ env/
 # Fichiers sensibles
 .env
 .env.*
+!frontend/.env.development
+!frontend/.env.production.example
 
 # Django
 *.log
 db.sqlite3
+*.sqlite3.*
 staticfiles/
 
 # Node.js

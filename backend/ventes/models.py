@@ -1,11 +1,33 @@
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from clients.models import Client
 from articles.models import Article
 from django.core.validators import MinValueValidator
+from django.db.models import Q
+from utilisateurs.models import Entreprise
 
 
 
 class Vente(models.Model):
+
+    entreprise = models.ForeignKey(
+        Entreprise,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="ventes",
+    )
+
+    # NULL est réservé aux ventes historiques dont le créateur est inconnu.
+    # Les nouvelles ventes passent par l'API et doivent toujours avoir un auteur.
+    cree_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="ventes_creees",
+    )
 
     MODES_PAIEMENT = [
         ('ESPECES', 'Espèces'),
@@ -60,6 +82,20 @@ class Vente(models.Model):
         return "PAYEE"
 
     def save(self, *args, **kwargs):
+        if self._state.adding and self.cree_par_id is None:
+            raise ValidationError({
+                "cree_par": "Le créateur est obligatoire pour une nouvelle vente."
+            })
+
+        if not self._state.adding:
+            createur_initial = type(self).objects.filter(pk=self.pk).values_list(
+                "cree_par_id", flat=True
+            ).first()
+            if createur_initial is not None and createur_initial != self.cree_par_id:
+                raise ValidationError({
+                    "cree_par": "Le créateur d'une vente existante ne peut pas être modifié."
+                })
+
         super().save(*args, **kwargs)
 
         if not self.numero:
@@ -70,6 +106,13 @@ class Vente(models.Model):
         return self.numero or "Nouvelle vente"
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entreprise", "numero"],
+                condition=Q(entreprise__isnull=False),
+                name="unique_numero_vente_par_entreprise",
+            ),
+        ]
         ordering = ['-date_vente']
         verbose_name = "Vente"
         verbose_name_plural = "Ventes"

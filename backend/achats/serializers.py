@@ -4,6 +4,12 @@ from rest_framework import serializers
 from .models import Achat, LigneAchat, PaiementAchat
 from articles.models import Article
 from stocks.models import MouvementStock
+from tresorerie.services import enregistrer_paiement_achat
+from utilisateurs.permissions import obtenir_appartenance_active
+from utilisateurs.tenancy import (
+    filtrer_queryset_entreprise,
+    valider_meme_entreprise,
+)
 
 
 class LigneAchatSerializer(serializers.ModelSerializer):
@@ -74,6 +80,19 @@ class AchatSerializer(serializers.ModelSerializer):
             "statut",
         ]
 
+    def validate(self, attrs):
+        """Empêche de relier un fournisseur et des articles de tenants différents."""
+        fournisseur = attrs.get(
+            "fournisseur", self.instance.fournisseur if self.instance else None
+        )
+        lignes = attrs.get("lignes")
+        if lignes is None and self.instance:
+            articles = [ligne.article for ligne in self.instance.lignes.select_related("article")]
+        else:
+            articles = [ligne["article"] for ligne in (lignes or [])]
+        valider_meme_entreprise(self.instance, fournisseur, *articles)
+        return attrs
+
     @transaction.atomic
     def create(self, validated_data):
 
@@ -85,6 +104,12 @@ class AchatSerializer(serializers.ModelSerializer):
             )
 
         montant_paye = validated_data.get("montant_paye", 0)
+        # L'entreprise sera injectée par le ViewSet sans être choisie par le client API.
+        valider_meme_entreprise(
+            validated_data.get("entreprise"),
+            validated_data.get("fournisseur"),
+            *(ligne["article"] for ligne in lignes_data),
+        )
 
         # Vérifier les doublons
         articles_ids = [
@@ -151,12 +176,15 @@ class AchatSerializer(serializers.ModelSerializer):
         
         # Enregistrer le paiement initial dans l'historique
         if montant_paye > 0:
-            PaiementAchat.objects.create(
+            paiement = PaiementAchat.objects.create(
                 achat=achat,
                 montant=montant_paye,
                 mode_paiement=achat.mode_paiement,
                 observation="Paiement initial lors de la création de l'achat"
             )
+
+            # Le paiement initial diminue aussi le compte financier correspondant.
+            enregistrer_paiement_achat(paiement)
 
         # Créer les lignes et les entrées de stock
         for ligne in lignes_data:
@@ -354,6 +382,8 @@ class AchatSerializer(serializers.ModelSerializer):
     
 class PaiementAchatSerializer(serializers.ModelSerializer):
 
+    achat = serializers.PrimaryKeyRelatedField(queryset=Achat.objects.none())
+
     achat_numero = serializers.CharField(
         source="achat.numero",
         read_only=True
@@ -382,6 +412,15 @@ class PaiementAchatSerializer(serializers.ModelSerializer):
             "date_paiement",
         ]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        request = self.context.get("request")
+        appartenance = obtenir_appartenance_active(request) if request else None
+        self.fields["achat"].queryset = filtrer_queryset_entreprise(
+            Achat.objects.all(),
+            appartenance.entreprise_id if appartenance else None,
+        )
+
     def validate_montant(self, value):
         if value <= 0:
             raise serializers.ValidationError(
@@ -390,12 +429,39 @@ class PaiementAchatSerializer(serializers.ModelSerializer):
 
         return value
 
+    def validate(self, attrs):
+        """Refuse un paiement si l'achat n'appartient plus au tenant de session."""
+        request = self.context.get("request")
+        appartenance = obtenir_appartenance_active(request) if request else None
+        if (
+            appartenance is None
+            or attrs["achat"].entreprise_id != appartenance.entreprise_id
+        ):
+            raise serializers.ValidationError({
+                "achat": "Achat introuvable dans l'entreprise active."
+            })
+        return attrs
+
     @transaction.atomic
     def create(self, validated_data):
 
-        achat = Achat.objects.select_for_update().get(
-            pk=validated_data["achat"].pk
-        )
+        request = self.context.get("request")
+        appartenance = obtenir_appartenance_active(request) if request else None
+        if appartenance is None:
+            raise serializers.ValidationError({
+                "achat": "Une appartenance active est requise pour payer un achat."
+            })
+
+        # Le verrouillage conserve le filtre d'entreprise jusqu'à l'écriture du paiement.
+        try:
+            achat = filtrer_queryset_entreprise(
+                Achat.objects.select_for_update(),
+                appartenance.entreprise_id,
+            ).get(pk=validated_data["achat"].pk)
+        except Achat.DoesNotExist as erreur:
+            raise serializers.ValidationError({
+                "achat": "Achat introuvable dans l'entreprise active."
+            }) from erreur
 
         montant = validated_data["montant"]
 
@@ -416,5 +482,8 @@ class PaiementAchatSerializer(serializers.ModelSerializer):
         achat.montant_paye += montant
 
         achat.save(update_fields=["montant_paye"])
+
+        # Le journal financier et le cumul payé sont enregistrés atomiquement.
+        enregistrer_paiement_achat(paiement)
 
         return paiement

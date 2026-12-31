@@ -1,319 +1,132 @@
 
 <template>
   <main class="page-stocks">
-    <header class="entete">
-      <div>
-        <p class="surtitre">GESTION COMMERCIALE</p>
-        <h1>Gestion des stocks</h1>
-        <p class="description">
-          Suis les quantités disponibles et les mouvements de marchandises.
-        </p>
-      </div>
+    <PageHeader title="Gestion des stocks" description="Consultez les quantités disponibles et suivez chaque mouvement." eyebrow="Stocks">
+      <template #actions><BaseButton icon="plus" @click="ouvrirFormulaire()">Nouveau mouvement</BaseButton></template>
+    </PageHeader>
 
-      <button class="bouton-principal" @click="ouvrirFormulaire()">
-        + Nouveau mouvement
-      </button>
-    </header>
-
-    <div v-if="message" class="message" :class="typeMessage">
-      {{ message }}
-    </div>
-
-    <section class="statistiques">
-      <article class="carte-stat">
-        <span>Articles suivis</span>
-        <strong>{{ stocks.length }}</strong>
-      </article>
-
-      <article class="carte-stat">
-        <span>Stocks faibles</span>
-        <strong class="texte-orange">{{ stocksFaibles }}</strong>
-      </article>
-
-      <article class="carte-stat">
-        <span>Ruptures de stock</span>
-        <strong class="texte-rouge">{{ ruptures }}</strong>
-      </article>
-
-      <article class="carte-stat">
-        <span>Total des entrées</span>
-        <strong class="texte-vert">{{ formaterNombre(totalEntrees) }}</strong>
-      </article>
-
-      <article class="carte-stat">
-        <span>Total des sorties</span>
-        <strong class="texte-rouge">{{ formaterNombre(totalSorties) }}</strong>
-      </article>
-
-      <article class="carte-stat">
-        <span>Nombre de mouvements</span>
-        <strong>{{ nombreMouvements }}</strong>
-      </article>
+    <section class="statistiques" aria-label="Indicateurs de stock">
+      <StatCard title="Articles suivis" :value="stocks.length" :loading="chargement" icon="box" />
+      <StatCard title="Stocks faibles" :value="stocksFaibles" :loading="chargement" tone="warning" />
+      <StatCard title="Ruptures" :value="ruptures" :loading="chargement" tone="danger" />
+      <StatCard title="Quantité entrée" :value="formaterNombre(totalEntrees)" :loading="chargementMouvements" tone="positive" />
+      <StatCard title="Quantité sortie" :value="formaterNombre(totalSorties)" :loading="chargementMouvements" />
+      <StatCard title="Mouvements" :value="nombreMouvements" :loading="chargementMouvements" />
     </section>
 
-    <section class="contenu">
-      <div class="barre-outils">
-        <input
-          v-model="recherche"
-          type="search"
-          class="champ-recherche"
-          placeholder="Rechercher un article par nom ou référence..."
-        />
-
-        <button class="bouton-secondaire" @click="chargerDonnees">
-          Actualiser
-        </button>
-      </div>
-
-      <div v-if="chargement" class="etat">
-        Chargement des données...
-      </div>
-
-      <div v-else-if="erreur" class="etat erreur">
-        {{ erreur }}
-        <button @click="chargerDonnees">Réessayer</button>
-      </div>
-
-      <div v-else-if="stocksFiltres.length === 0" class="etat">
-        Aucun article trouvé.
-        Commence par ajouter des articles dans le catalogue.
-      </div>
-
-      <div v-else class="tableau-conteneur">
-        <table>
-          <thead>
-            <tr>
-              <th>Référence</th>
-              <th>Article</th>
-              <th>Unité</th>
-              <th>Stock disponible</th>
-              <th>Stock minimum</th>
-              <th>État</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <tr v-for="article in stocksFiltres" :key="article.id">
-              <td class="reference">{{ article.reference }}</td>
-              <td class="nom">{{ article.nom }}</td>
-              <td>{{ article.unite }}</td>
-
-              <td class="quantite">
-                {{ formaterNombre(article.stock_disponible) }}
-              </td>
-
-              <td>{{ formaterNombre(article.stock_minimum) }}</td>
-
-              <td>
-                <span class="badge" :class="classeEtat(article)">
-                  {{ libelleEtat(article) }}
-                </span>
-              </td>
-
-              <td>
-                <button
-                  class="bouton-action"
-                  @click="ouvrirFormulaire(article)"
-                >
-                  Mouvement
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+    <section class="section-stocks" aria-label="Stocks par article">
+      <SearchFilterBar v-model="recherche" label="Rechercher un article" placeholder="Nom ou référence de l’article" :loading="chargement">
+        <template #actions><BaseButton variant="secondary" icon="refresh" :loading="chargement" @click="chargerDonnees">Actualiser</BaseButton></template>
+      </SearchFilterBar>
+      <StatePanel v-if="erreur" state="error" title="Stocks indisponibles" :message="erreur" @retry="chargerDonnees" />
+      <DataTable
+        v-else
+        :columns="[
+          { key: 'reference', label: 'Référence' },
+          { key: 'nom', label: 'Article' },
+          { key: 'unite', label: 'Unité' },
+          { key: 'stock_disponible', label: 'Stock disponible', align: 'right' },
+          { key: 'stock_minimum', label: 'Stock minimum', align: 'right' },
+          { key: 'etat', label: 'État' },
+          { key: 'actions', label: 'Action' },
+        ]"
+        :rows="stocksFiltres"
+        row-key="id"
+        caption="Stocks disponibles par article"
+        :loading="chargement"
+        empty-title="Aucun article trouvé"
+        empty-message="Ajoutez des articles au catalogue ou modifiez la recherche."
+      >
+        <template #cell-reference="{ row }"><strong class="reference">{{ row.reference }}</strong></template>
+        <template #cell-nom="{ row }"><strong>{{ row.nom }}</strong></template>
+        <template #cell-stock_disponible="{ row }"><strong>{{ formaterNombre(row.stock_disponible) }}</strong></template>
+        <template #cell-stock_minimum="{ row }">{{ formaterNombre(row.stock_minimum) }}</template>
+        <template #cell-etat="{ row }"><BaseBadge :variant="row.etat_stock === 'Rupture' ? 'danger' : row.etat_stock === 'Stock faible' ? 'warning' : row.actif ? 'success' : 'neutral'" dot>{{ libelleEtat(row) }}</BaseBadge></template>
+        <template #cell-actions="{ row }"><BaseButton size="sm" variant="secondary" icon="plus" :disabled="row.est_un_service || !row.actif" @click="ouvrirFormulaire(row)">Mouvement</BaseButton></template>
+      </DataTable>
     </section>
 
-    <section class="contenu historique">
-      <div class="titre-section">
-        <div>
-          <h2>Historique des mouvements</h2>
-          <p>Les entrées et sorties enregistrées dans Django.</p>
-        </div>
-      </div>
-
-      <div class="filtres-historique">
-        <input
-          v-model="rechercheMouvement"
-          type="search"
-          placeholder="Rechercher un article..."
-        />
-
-        <select v-model="filtreTypeMouvement">
-          <option value="TOUS">Tous les mouvements</option>
-          <option value="ENTREE">Entrées uniquement</option>
-          <option value="SORTIE">Sorties uniquement</option>
-          <option value="CORRECTION">Corrections d'inventaire</option>
-        </select>
-
-        <label>
-          Du :
-          <input type="date" v-model="dateDebut" />
-        </label>
-
-        <label>
-          Au :
-          <input type="date" v-model="dateFin" />
-        </label>
-      </div>
-
-      <div v-if="chargementMouvements" class="etat">
-        Chargement de l'historique...
-      </div>
-
-      <div v-else-if="mouvementsFiltres.length === 0" class="etat">
-        Aucun mouvement ne correspond à votre recherche ou à vos filtres.
-      </div>
-
-      <div v-else class="tableau-conteneur">
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Référence</th>
-              <th>Article</th>
-              <th>Type</th>
-              <th>Quantité</th>
-              <th>Motif</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <tr v-for="mouvement in mouvementsFiltres" :key="mouvement.id">
-              <td>{{ formaterDate(mouvement.date_mouvement) }}</td>
-              <td>{{ mouvement.article_reference }}</td>
-              <td>{{ mouvement.article_nom }}</td>
-
-              <td>
-                <span
-                  class="badge"
-                  :class="
-                    mouvement.type_mouvement === 'ENTREE'
-                      ? 'badge-entree'
-                      : 'badge-sortie'
-                  "
-                >
-                  {{
-                    (mouvement.motif || '').toLowerCase().startsWith('correction inventaire')
-                      ? (mouvement.type_mouvement === 'ENTREE'
-                          ? 'Correction positive'
-                          : 'Correction négative')
-                      : mouvement.type_mouvement_libelle
-                  }}
-                </span>
-              </td>
-
-              <td class="quantite">
-                {{ formaterNombre(mouvement.quantite) }}
-              </td>
-
-              <td>{{ mouvement.motif || '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+    <section class="section-stocks historique" aria-label="Historique des mouvements">
+      <PageHeader title="Historique des mouvements" description="Entrées, sorties et corrections d’inventaire enregistrées." />
+      <SearchFilterBar v-model="rechercheMouvement" label="Rechercher dans l’historique" placeholder="Nom ou référence d’article" :loading="chargementMouvements">
+        <template #filters="{ disabled }">
+          <label class="filtre-stock">Type
+            <select v-model="filtreTypeMouvement" :disabled="disabled"><option value="TOUS">Tous les mouvements</option><option value="ENTREE">Entrées uniquement</option><option value="SORTIE">Sorties uniquement</option><option value="CORRECTION">Corrections d’inventaire</option></select>
+          </label>
+          <label class="filtre-stock">Du<input v-model="dateDebut" type="date" :disabled="disabled"></label>
+          <label class="filtre-stock">Au<input v-model="dateFin" type="date" :disabled="disabled"></label>
+        </template>
+      </SearchFilterBar>
+      <DataTable
+        :columns="[
+          { key: 'date_mouvement', label: 'Date' },
+          { key: 'article_reference', label: 'Référence' },
+          { key: 'article_nom', label: 'Article' },
+          { key: 'type', label: 'Type' },
+          { key: 'quantite', label: 'Quantité', align: 'right' },
+          { key: 'motif', label: 'Motif' },
+        ]"
+        :rows="mouvementsFiltres"
+        row-key="id"
+        caption="Historique des mouvements de stock"
+        :loading="chargementMouvements"
+        empty-title="Aucun mouvement trouvé"
+        empty-message="Aucun mouvement ne correspond à la recherche et aux filtres."
+      >
+        <template #cell-date_mouvement="{ row }">{{ formaterDate(row.date_mouvement) }}</template>
+        <template #cell-article_reference="{ row }"><strong class="reference">{{ row.article_reference }}</strong></template>
+        <template #cell-article_nom="{ row }"><strong>{{ row.article_nom }}</strong></template>
+        <template #cell-type="{ row }">
+          <BaseBadge :variant="row.type_mouvement === 'ENTREE' ? 'success' : 'warning'">
+            {{ (row.motif || '').toLowerCase().startsWith('correction inventaire') ? (row.type_mouvement === 'ENTREE' ? 'Correction positive' : 'Correction négative') : row.type_mouvement_libelle }}
+          </BaseBadge>
+        </template>
+        <template #cell-quantite="{ row }">{{ formaterNombre(row.quantite) }}</template>
+        <template #cell-motif="{ row }">{{ row.motif || '—' }}</template>
+      </DataTable>
     </section>
 
-    <!-- Formulaire de mouvement -->
-    <div
-      v-if="formulaireOuvert"
-      class="fond-modal"
-      @click.self="fermerFormulaire"
-    >
-      <section class="modal">
-        <div class="entete-modal">
-          <div>
-            <p class="surtitre">GESTION DU STOCK</p>
-            <h2>Nouveau mouvement</h2>
-          </div>
-
-          <button class="fermer" @click="fermerFormulaire">×</button>
-        </div>
-
-        <form @submit.prevent="enregistrerMouvement">
-          <label>
-            Article *
-            <select v-model="formulaire.article" required>
-              <option value="" disabled>Choisir un article</option>
-
-              <option
-                v-for="article in articlesPhysiques"
-                :key="article.id"
-                :value="String(article.id)"
-              >
-                {{ article.reference }} — {{ article.nom }}
-                (stock : {{ formaterNombre(article.stock_disponible) }})
-              </option>
-            </select>
-          </label>
-
-          <label>
-            Type de mouvement *
-            <select v-model="formulaire.type_mouvement" required>
-              <option value="ENTREE">Entrée de stock</option>
-              <option value="SORTIE">Sortie de stock</option>
-            </select>
-          </label>
-
-          <label>
-            Quantité *
-            <input
-              v-model="formulaire.quantite"
-              type="number"
-              min="1" 
-              step="1"
-              required
-            />
-          </label>
-
-          <label>
-            Motif
-            <input
-              v-model.trim="formulaire.motif"
-              type="text"
-              maxlength="200"
-              placeholder="Ex. : livraison, vente, perte..."
-            />
-          </label>
-
-          <p v-if="articleSelectionne" class="info-stock">
-            Stock actuel :
-            <strong>
-              {{ formaterNombre(articleSelectionne.stock_disponible) }}
-              {{ articleSelectionne.unite }}
-            </strong>
-          </p>
-
-          <p v-if="erreurFormulaire" class="erreur-formulaire">
-            {{ erreurFormulaire }}
-          </p>
-
-          <div class="actions-formulaire">
-            <button
-              type="button"
-              class="bouton-secondaire"
-              @click="fermerFormulaire"
-            >
-              Annuler
-            </button>
-
-            <button
-              type="submit"
-              class="bouton-principal"
-              :disabled="enregistrement"
-            >
-              {{ enregistrement ? 'Enregistrement...' : 'Enregistrer' }}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+    <BaseModal v-model:open="formulaireOuvert" title="Nouveau mouvement de stock" description="Choisissez l’article et le mouvement à enregistrer." size="md">
+      <form class="formulaire-stock" @submit.prevent="enregistrerMouvement">
+        <FormField label="Article" required>
+          <template #default="{ id, required }">
+            <select :id="id" v-model="formulaire.article" data-autofocus :required="required"><option value="" disabled>Choisir un article</option><option v-for="article in articlesPhysiques" :key="article.id" :value="String(article.id)">{{ article.reference }} — {{ article.nom }} (stock : {{ formaterNombre(article.stock_disponible) }})</option></select>
+          </template>
+        </FormField>
+        <FormField label="Type de mouvement" required>
+          <template #default="{ id, required }"><select :id="id" v-model="formulaire.type_mouvement" :required="required"><option value="ENTREE">Entrée de stock</option><option value="SORTIE">Sortie de stock</option></select></template>
+        </FormField>
+        <FormField label="Quantité" required>
+          <template #default="{ id, required }"><input :id="id" v-model="formulaire.quantite" type="number" min="1" step="1" :required="required"></template>
+        </FormField>
+        <FormField label="Motif">
+          <template #default="{ id }"><input :id="id" v-model.trim="formulaire.motif" maxlength="200" placeholder="Livraison, vente, perte…"></template>
+        </FormField>
+        <p v-if="articleSelectionne" class="info-stock">Stock actuel : <strong>{{ formaterNombre(articleSelectionne.stock_disponible) }} {{ articleSelectionne.unite }}</strong></p>
+        <p v-if="erreurFormulaire" class="erreur-formulaire" role="alert">{{ erreurFormulaire }}</p>
+        <div class="actions-formulaire"><BaseButton variant="secondary" :disabled="enregistrement" @click="fermerFormulaire">Annuler</BaseButton><BaseButton type="submit" :loading="enregistrement">Enregistrer le mouvement</BaseButton></div>
+      </form>
+    </BaseModal>
+    <Toast :show="Boolean(message)" :message="message" :variant="typeMessage === 'erreur' ? 'error' : 'success'" @dismiss="message = ''" />
   </main>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+
+defineOptions({ name: 'VueGestionStocks' })
+import {
+  BaseBadge,
+  BaseButton,
+  BaseModal,
+  DataTable,
+  FormField,
+  PageHeader,
+  SearchFilterBar,
+  StatePanel,
+  StatCard,
+  Toast,
+} from '../components/ui/index.js'
 import api from '../services/api'
 
 const stocks = ref([])
@@ -458,17 +271,6 @@ function formaterDate(date) {
   })
 }
 
-function classeEtat(article) {
-  const stock = Number(article.stock_disponible)
-  const minimum = Number(article.stock_minimum)
-
-  if (!article.actif) return 'badge-inactif'
-  if (stock <= 0) return 'badge-rupture'
-  if (stock <= minimum) return 'badge-faible'
-
-  return 'badge-normal'
-}
-
 function libelleEtat(article) {
   if (!article.actif) return 'Inactif'
 
@@ -589,411 +391,17 @@ onMounted(chargerDonnees)
 </script>
 
 <style scoped>
-* {
-  box-sizing: border-box;
-}
-
-.page-stocks {
-  min-height: 100vh;
-  padding: 30px;
-  background: #f5f7fb;
-  color: #172033;
-  font-family: Arial, sans-serif;
-}
-
-.entete {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 20px;
-  margin-bottom: 28px;margin-top: 50px;
-}
-
-.surtitre {
-  color: #64748b;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 1.5px;
-  margin: 0 0 8px;
-}
-
-h1 {
-  margin: 0;
-  font-size: 30px;
-}
-
-.description {
-  margin-top: 8px;
-  color: #64748b;
-  font-size: 14px;
-}
-
-.bouton-principal,
-.bouton-secondaire,
-.bouton-action {
-  border: none;
-  border-radius: 9px;
-  padding: 11px 15px;
-  cursor: pointer;
-  font-weight: 700;
-  font-size: 13px;
-}
-
-.bouton-principal {
-  color: white;
-  background: #2563eb;
-}
-
-.bouton-principal:hover {
-  background: #1d4ed8;
-}
-
-.bouton-principal:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.bouton-secondaire {
-  color: #334155;
-  background: white;
-  border: 1px solid #dbe2ea;
-}
-
-.statistiques {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  margin-bottom: 24px;
-}
-
-.carte-stat,
-.contenu {
-  background: white;
-  border: 1px solid #e7ebf2;
-  border-radius: 14px;
-}
-
-.carte-stat {
-  padding: 22px;
-}
-
-.carte-stat span {
-  display: block;
-  color: #64748b;
-  font-size: 13px;
-  margin-bottom: 12px;
-}
-
-.carte-stat strong {
-  font-size: 28px;
-}
-
-.texte-orange {
-  color: #d97706;
-}
-
-.texte-rouge {
-  color: #dc2626;
-}
-
-.texte-vert {
-  color: #16a34a;
-}
-
-.contenu {
-  padding: 22px;
-  margin-bottom: 24px;
-}
-
-.barre-outils {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.champ-recherche {
-  flex: 1;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid #dbe2ea;
-  border-radius: 9px;
-  font-size: 14px;
-}
-
-.titre-section {
-  margin-bottom: 20px;
-}
-
-.titre-section h2 {
-  margin: 0;
-  font-size: 20px;
-}
-
-.titre-section p {
-  margin: 7px 0 0;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.tableau-conteneur {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  white-space: nowrap;
-  font-size: 13px;
-}
-
-th {
-  background: #f8fafc;
-  color: #64748b;
-  text-align: left;
-  font-weight: 700;
-}
-
-th,
-td {
-  padding: 15px 12px;
-  border-bottom: 1px solid #edf0f5;
-}
-
-.reference {
-  color: #2563eb;
-  font-weight: 700;
-}
-
-.nom,
-.quantite {
-  font-weight: 700;
-}
-
-.badge {
-  display: inline-block;
-  border-radius: 20px;
-  padding: 5px 9px;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.badge-entree,
-.badge-normal {
-  color: #166534;
-  background: #dcfce7;
-}
-
-.badge-sortie,
-.badge-rupture {
-  color: #991b1b;
-  background: #fee2e2;
-}
-
-.badge-faible {
-  color: #92400e;
-  background: #fef3c7;
-}
-
-.badge-inactif {
-  color: #475569;
-  background: #e2e8f0;
-}
-
-.bouton-action {
-  padding: 8px 10px;
-  color: #1d4ed8;
-  background: #eff6ff;
-}
-
-.etat {
-  padding: 35px 15px;
-  color: #64748b;
-  text-align: center;
-}
-
-.etat button {
-  display: block;
-  margin: 12px auto 0;
-  padding: 8px 12px;
-  cursor: pointer;
-}
-
-.erreur,
-.erreur-formulaire {
-  color: #b91c1c;
-}
-
-.message {
-  padding: 13px 16px;
-  margin-bottom: 20px;
-  border-radius: 9px;
-  font-size: 14px;
-}
-
-.succes {
-  color: #166534;
-  background: #dcfce7;
-}
-
-.message.erreur {
-  color: #991b1b;
-  background: #fee2e2;
-}
-
-.fond-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgb(15 23 42 / 55%);
-  overflow-y: auto;
-}
-
-.modal {
-  width: min(100%, 520px);
-  max-height: 90vh;
-  overflow-y: auto;
-  padding: 26px;
-  background: white;
-  border-radius: 16px;
-  box-shadow: 0 20px 60px rgb(0 0 0 / 20%);
-}
-
-.entete-modal {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 25px;
-}
-
-.entete-modal h2 {
-  margin: 0;
-  font-size: 23px;
-}
-
-.fermer {
-  width: 35px;
-  height: 35px;
-  border: none;
-  border-radius: 8px;
-  background: #f1f5f9;
-  font-size: 24px;
-  cursor: pointer;
-}
-
-form label {
-  display: block;
-  margin-bottom: 17px;
-  color: #334155;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-form input,
-form select {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  padding: 12px;
-  border: 1px solid #dbe2ea;
-  border-radius: 8px;
-  font-size: 14px;
-  background: white;
-}
-
-.info-stock {
-  padding: 12px;
-  border-radius: 8px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 13px;
-}
-
-.erreur-formulaire {
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.actions-formulaire {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 25px;
-}
-
-/*pour les erecherche dans l'historique */
-.filtres-historique {
-  display: grid;
-  grid-template-columns: 2fr 1.5fr 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.filtres-historique input,
-.filtres-historique select {
-  width: 100%;
-  min-width: 0;
-  padding: 11px;
-  border: 1px solid #dbe2ea;
-  border-radius: 8px;
-  background: white;
-  font-size: 13px;
-}
-
-.filtres-historique label {
-  color: #64748b;
-  font-size: 12px;
-}
-
-@media (max-width: 700px) {
-  .filtres-historique {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-@media (max-width: 700px) {
-  .page-stocks {
-    padding: 18px 12px 90px;
-  }
-
-  .entete {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  h1 {
-    font-size: 25px;
-  }
-
-  .statistiques {
-    gap: 9px;
-  }
-
-  .carte-stat {
-    padding: 14px 10px;
-  }
-
-  .carte-stat span {
-    font-size: 11px;
-  }
-
-  .carte-stat strong {
-    font-size: 22px;
-  }
-
-  .contenu {
-    padding: 12px;
-  }
-
-  .barre-outils {
-    flex-direction: column;
-  }
-
-  .modal {
-    padding: 19px;
-  }
-}
+.page-stocks { display: grid; min-width: 0; gap: var(--gf-space-6); }
+.statistiques { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); gap: var(--gf-space-3); }
+.section-stocks { display: grid; min-width: 0; gap: var(--gf-space-4); padding: var(--gf-space-5); border: 1px solid var(--gf-color-border); border-radius: var(--gf-radius-md); background: var(--gf-color-surface); box-shadow: var(--gf-shadow-sm); }
+.section-stocks :deep(.page-header) { margin-bottom: 0; }
+.filtre-stock { display: grid; min-width: min(100%, 9rem); gap: var(--gf-space-1); color: var(--gf-color-muted); font-size: var(--gf-text-xs); font-weight: 650; }
+.filtre-stock input, .filtre-stock select { width: 100%; }
+.reference { color: var(--gf-color-brand-700); }
+.formulaire-stock { display: grid; gap: var(--gf-space-4); }
+.info-stock { margin: 0; padding: var(--gf-space-3); border-radius: var(--gf-radius-sm); background: var(--gf-color-brand-100); color: var(--gf-color-brand-800); font-size: var(--gf-text-sm); }
+.erreur-formulaire { margin: 0; color: var(--gf-color-danger); font-size: var(--gf-text-sm); overflow-wrap: anywhere; }
+.actions-formulaire { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gf-space-2); padding-top: var(--gf-space-2); }
+@media (max-width: 47.999rem) { .page-stocks { gap: var(--gf-space-4); } .section-stocks { padding: var(--gf-space-3); } .actions-formulaire :deep(button) { flex: 1 1 8rem; } }
 </style>
 

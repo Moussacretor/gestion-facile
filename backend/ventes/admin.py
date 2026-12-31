@@ -41,6 +41,7 @@ class VenteAdmin(admin.ModelAdmin):
 
     list_display = (
         "numero",
+        "cree_par",
         "client",
         "date_vente",
         "montant_total",
@@ -59,6 +60,7 @@ class VenteAdmin(admin.ModelAdmin):
 
     readonly_fields = (
         "numero",
+        "cree_par",
         "client",
         "date_vente",
         "montant_total",

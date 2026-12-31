@@ -1,7 +1,14 @@
 from django.db import models
+from utilisateurs.models import Entreprise
 
 
 class Fournisseur(models.Model):
+
+    entreprise = models.ForeignKey(
+        Entreprise,
+        on_delete=models.PROTECT,
+        related_name="fournisseurs",
+    )
 
     nom = models.CharField(max_length=150)
 

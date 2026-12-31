@@ -1,225 +1,127 @@
 <template>
-  <div class="inventaires-page">
-    <div class="page-header">
-      <div>
-        <h1>Inventaires</h1>
-        <p>Effectuez et suivez vos inventaires de stock.</p>
-      </div>
-
-      <button @click="afficherFormulaire = !afficherFormulaire">
-        + Nouvel inventaire
-      </button>
-    </div>
-
-    <!-- Formulaire de création -->
-    <div v-if="afficherFormulaire" class="formulaire">
-      <h2>Créer un inventaire</h2>
-
-      <form @submit.prevent="creerInventaire">
-        <label for="nom">Nom de l'inventaire</label>
-
-        <input
-          id="nom"
-          v-model="nouveauNom"
-          type="text"
-          placeholder="Ex : Inventaire général novembre 2026"
-          required
-        >
-
-        <div class="form-actions">
-          <button type="button" @click="afficherFormulaire = false">
-            Annuler
-          </button>
-
-          <button type="submit" :disabled="chargementCreation">
-            {{ chargementCreation ? 'Création...' : 'Créer l’inventaire' }}
-          </button>
-        </div>
-      </form>
-    </div>
-
-    <!-- Messages -->
-    <p v-if="chargement" class="message">Chargement des inventaires...</p>
-    <p v-if="erreur" class="erreur">{{ erreur }}</p>
-    <p v-if="message" class="succes">{{ message }}</p>
-
-    <!-- Détail de l'inventaire sélectionné -->
-    <div v-if="inventaireSelectionne" class="detail-inventaire">
-
-    <div class="detail-header">
-        <div>
-        <h2>{{ inventaireSelectionne.nom }}</h2>
-        <p>Comptage physique des articles</p>
-        </div>
-
-        <button @click="inventaireSelectionne = null">
-        Retour à la liste
-        </button>
-
-    </div>
-
-    <div
-        v-if="inventaireSelectionne.statut !== 'VALIDE'"
-        class="validation-section"
+  <main class="page-inventaires">
+    <PageHeader
+      :title="inventaireSelectionne ? inventaireSelectionne.nom : 'Inventaires'"
+      :description="inventaireSelectionne ? 'Comptage physique et suivi des écarts de stock.' : 'Planifiez les comptages et consultez leur état d’avancement.'"
+      eyebrow="Stocks"
     >
-        <div>
-            <strong>Validation de l'inventaire</strong>
-            <p>Les écarts constatés seront appliqués aux stocks.</p>
-        </div>
+      <template #actions>
+        <BaseButton v-if="inventaireSelectionne" variant="secondary" icon="arrowLeft" @click="inventaireSelectionne = null">Retour à la liste</BaseButton>
+        <BaseButton v-else icon="plus" @click="afficherFormulaire = true">Nouvel inventaire</BaseButton>
+      </template>
+    </PageHeader>
 
-        <button
-            class="btn-valider"
-            :disabled="chargementValidation"
-            @click="validerInventaire"
+    <StatePanel v-if="erreur" state="error" title="Une opération n’a pas abouti" :message="erreur" @retry="inventaireSelectionne ? ouvrirInventaire(inventaireSelectionne) : chargerInventaires()" />
+    <Toast :show="Boolean(message)" :message="message" variant="success" @dismiss="message = ''" />
+
+    <template v-if="!inventaireSelectionne">
+      <section class="statistiques" aria-label="Indicateurs des inventaires">
+        <StatCard title="Total des inventaires" :value="totalInventaires" :loading="chargement" icon="box" />
+        <StatCard title="En cours" :value="inventairesEnCours" :loading="chargement" tone="warning" />
+        <StatCard title="Inventaires validés" :value="inventairesValides" :loading="chargement" tone="positive" icon="check" />
+      </section>
+
+      <section class="section-inventaires" aria-label="Liste des inventaires">
+        <SearchFilterBar v-model="recherche" label="Rechercher un inventaire" placeholder="Nom de l’inventaire" :loading="chargement" />
+        <DataTable
+          :columns="[
+            { key: 'nom', label: 'Inventaire' },
+            { key: 'date_creation', label: 'Date de création' },
+            { key: 'nombre_articles', label: 'Articles', align: 'right' },
+            { key: 'statut', label: 'Statut' },
+            { key: 'actions', label: 'Action' },
+          ]"
+          :rows="inventairesFiltres"
+          row-key="id"
+          caption="Inventaires de stock"
+          :loading="chargement"
+          empty-title="Aucun inventaire"
+          empty-message="Créez un inventaire pour commencer un nouveau comptage."
         >
-            {{ chargementValidation ? 'Validation...' : 'Valider l’inventaire' }}
-        </button>
-    </div>
+          <template #cell-nom="{ row }"><strong>{{ row.nom }}</strong></template>
+          <template #cell-date_creation="{ row }">{{ formaterDate(row.date_creation) }}</template>
+          <template #cell-statut="{ row }"><BaseBadge :variant="row.statut === 'VALIDE' ? 'success' : 'warning'" dot>{{ row.statut === 'VALIDE' ? 'Validé' : 'En cours' }}</BaseBadge></template>
+          <template #cell-actions="{ row }"><BaseButton size="sm" variant="secondary" icon="chevronRight" @click="ouvrirInventaire(row)">Ouvrir</BaseButton></template>
+        </DataTable>
+      </section>
+    </template>
 
-    <div v-else class="inventaire-valide">
-        ✓ Cet inventaire a déjà été validé.
-    </div>
-
-
-    <p v-if="chargementDetail">
-        Chargement des articles...
-    </p>
-
-    <div v-else class="table-container">
-        <table>
-        <thead>
-            <tr>
-            <th>Référence</th>
-            <th>Article</th>
-            <th>Stock théorique</th>
-            <th>Quantité comptée</th>
-            <th>Écart</th>
-            </tr>
-        </thead>
-
-        <tbody>
-            <tr v-for="ligne in lignesInventaire" :key="ligne.id">
-            <td>{{ ligne.article_reference }}</td>
-            <td>{{ ligne.article_nom }}</td>
-            <td>{{ ligne.stock_theorique }}</td>
-            <td>
-                <input
-                    v-model.number="ligne.quantite_comptee"
-                    type="number"
-                    min="0"
-                    step="1"
-                    placeholder="Quantité"
-                    :disabled="inventaireSelectionne.statut === 'VALIDE'"
-                >
-
-                <button
-                    v-if="inventaireSelectionne.statut !== 'VALIDE'"
-                    class="btn-enregistrer"
-                    @click="enregistrerComptage(ligne)"
-                >
-                    Enregistrer
-                </button>
-            </td>
-            <td>
-                <span
-                    v-if="ligne.quantite_comptee !== null"
-                    :class="{
-                    'ecart-positif': ligne.ecart > 0,
-                    'ecart-negatif': ligne.ecart < 0,
-                    'ecart-nul': ligne.ecart === 0
-                    }"
-                >
-                    {{ ligne.ecart > 0 ? '+' : '' }}{{ ligne.ecart }}
-                </span>
-
-                <span v-else>-</span>
-            </td>
-            </tr>
-        </tbody>
-        </table>
-    </div>
-
-    </div>
-
-    <!-- Statistiques des inventaires -->
-    <div v-if="!inventaireSelectionne" class="statistiques-inventaires">
-
-    <div class="stat-card">
-        <div class="stat-icon">📋</div>
-        <div>
-        <p>Total inventaires</p>
-        <h2>{{ totalInventaires }}</h2>
-        </div>
-    </div>
-
-    <div class="stat-card">
-        <div class="stat-icon">⏳</div>
-        <div>
-        <p>En cours</p>
-        <h2>{{ inventairesEnCours }}</h2>
-        </div>
-    </div>
-
-    <div class="stat-card">
-        <div class="stat-icon">✅</div>
-        <div>
-        <p>Inventaires validés</p>
-        <h2>{{ inventairesValides }}</h2>
-        </div>
-    </div>
-
-    </div>
-
-    <!-- Liste des inventaires -->
-    <div v-if="!inventaireSelectionne" class="recherche-inventaire">
-        <input
-            v-model="recherche"
-            type="text"
-            placeholder="Rechercher un inventaire..."
-        >
-    </div>
-    <div class="table-container" v-if="!chargement">
-      <table v-if="inventairesFiltres.length > 0">
-        <thead>
-          <tr>
-            <th>Nom</th>
-            <th>Date de création</th>
-            <th>Articles</th>
-            <th>Statut</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-
-        <tbody>
-            <tr v-for="inventaire in inventairesFiltres" :key="inventaire.id">              <td>{{ inventaire.nom }}</td>
-            <td>{{ formaterDate(inventaire.date_creation) }}</td>
-            <td>{{ inventaire.nombre_articles }}</td>
-            <td>
-              <span
-                :class="inventaire.statut === 'VALIDE' ? 'badge-valide' : 'badge-brouillon'"
-              >
-                {{ inventaire.statut === 'VALIDE' ? 'Validé' : 'En cours' }}
-              </span>
-            </td>
-            <td>
-                <button class="btn-voir" @click="ouvrirInventaire(inventaire)">
-                    Voir
-                </button>
-            </td>
-            </tr>
-        </tbody>
-      </table>
-
-      <div v-else class="vide">
-        <h3>Aucun inventaire</h3>
-        <p>Créez votre premier inventaire pour commencer.</p>
+    <section v-else class="detail-inventaire" aria-label="Détail de l’inventaire">
+      <div v-if="inventaireSelectionne.statut !== 'VALIDE'" class="zone-validation">
+        <div><strong>Validation de l’inventaire</strong><p>Les écarts constatés seront appliqués aux stocks.</p></div>
+        <BaseButton :loading="chargementValidation" :disabled="chargementDetail" @click="validerInventaire()">Valider l’inventaire</BaseButton>
       </div>
-    </div>
-  </div>
+      <StatePanel v-else state="success" title="Inventaire validé" message="Cet inventaire a déjà été validé et les écarts ont été appliqués." />
+
+      <StatePanel v-if="chargementDetail" state="loading" message="Chargement des lignes d’inventaire…" />
+      <DataTable
+        v-else
+        :columns="[
+          { key: 'article_reference', label: 'Référence' },
+          { key: 'article_nom', label: 'Article' },
+          { key: 'stock_theorique', label: 'Stock théorique', align: 'right' },
+          { key: 'quantite_comptee', label: 'Quantité comptée', align: 'right' },
+          { key: 'ecart', label: 'Écart', align: 'right' },
+        ]"
+        :rows="lignesInventaire"
+        row-key="id"
+        caption="Lignes de comptage de l’inventaire"
+        empty-title="Aucune ligne à compter"
+        empty-message="Cet inventaire ne contient aucune ligne."
+      >
+        <template #cell-article_reference="{ row }"><strong class="reference">{{ row.article_reference }}</strong></template>
+        <template #cell-article_nom="{ row }"><strong>{{ row.article_nom }}</strong></template>
+        <template #cell-quantite_comptee="{ row }">
+          <div class="champ-comptage">
+            <input v-model.number="row.quantite_comptee" type="number" min="0" step="1" :disabled="inventaireSelectionne.statut === 'VALIDE'" :aria-label="'Quantité comptée pour ' + row.article_nom">
+            <BaseButton v-if="inventaireSelectionne.statut !== 'VALIDE'" size="sm" variant="secondary" @click="enregistrerComptage(row)">Enregistrer</BaseButton>
+          </div>
+        </template>
+        <template #cell-ecart="{ row }">
+          <BaseBadge v-if="row.quantite_comptee !== null" :variant="row.ecart > 0 ? 'success' : row.ecart < 0 ? 'danger' : 'neutral'">{{ row.ecart > 0 ? '+' : '' }}{{ row.ecart }}</BaseBadge>
+          <span v-else>À compter</span>
+        </template>
+      </DataTable>
+    </section>
+
+    <BaseModal v-model:open="afficherFormulaire" title="Créer un inventaire" description="Donnez un nom permettant d’identifier ce comptage." size="sm">
+      <form class="formulaire-inventaire" @submit.prevent="creerInventaire">
+        <FormField label="Nom de l’inventaire" required>
+          <template #default="{ id, required }"><input :id="id" v-model="nouveauNom" data-autofocus type="text" maxlength="180" placeholder="Ex. : Inventaire général" :required="required"></template>
+        </FormField>
+        <div class="actions-formulaire"><BaseButton variant="secondary" :disabled="chargementCreation" @click="afficherFormulaire = false">Annuler</BaseButton><BaseButton type="submit" :loading="chargementCreation">Créer l’inventaire</BaseButton></div>
+      </form>
+    </BaseModal>
+
+    <ConfirmDialog
+      v-model:open="confirmationValidationOuverte"
+      title="Valider cet inventaire ?"
+      message="Les écarts constatés seront appliqués aux stocks. Cette validation ne pourra pas être répétée."
+      confirm-label="Valider l’inventaire"
+      :loading="chargementValidation"
+      loading-label="Validation…"
+      @confirm="validerInventaire(true)"
+    />
+  </main>
 </template>
 
 <script setup>
 import { ref, onMounted, computed } from 'vue'
+
+defineOptions({ name: 'VueGestionInventaires' })
+import {
+  BaseBadge,
+  BaseButton,
+  BaseModal,
+  ConfirmDialog,
+  DataTable,
+  FormField,
+  PageHeader,
+  SearchFilterBar,
+  StatePanel,
+  StatCard,
+  Toast,
+} from '../components/ui/index.js'
 import api from '../services/api'
 
 const inventaires = ref([])
@@ -254,6 +156,7 @@ const inventaireSelectionne = ref(null)
 const lignesInventaire = ref([])
 const chargementDetail = ref(false)
 const chargementValidation = ref(false)
+const confirmationValidationOuverte = ref(false)
 
 // Récupérer les inventaires depuis Django
 async function chargerInventaires() {
@@ -362,7 +265,7 @@ async function enregistrerComptage(ligne) {
 
 
 //fonction de validation
-async function validerInventaire() {
+async function validerInventaire(confirme = false) {
   const nonComptes = lignesInventaire.value.filter(
     ligne => ligne.quantite_comptee === null
   )
@@ -372,11 +275,11 @@ async function validerInventaire() {
     return
   }
 
-  const confirmation = window.confirm(
-    "Confirmer la validation ? Les stocks seront définitivement ajustés."
-  )
-
-  if (!confirmation) return
+  // L'appel initial contrôle le comptage; seul le dialogue confirmé poursuit vers le POST.
+  if (!confirme) {
+    confirmationValidationOuverte.value = true
+    return
+  }
 
   chargementValidation.value = true
   erreur.value = ''
@@ -392,6 +295,7 @@ async function validerInventaire() {
     lignesInventaire.value = reponse.data.inventaire.lignes || []
 
     message.value = reponse.data.message
+    confirmationValidationOuverte.value = false
 
     await chargerInventaires()
 
@@ -413,299 +317,17 @@ onMounted(() => {
 </script>
 
 <style scoped>
-
-/* Styles pour les recherche */
-.recherche-inventaire {
-  margin-bottom: 20px;
-}
-
-.recherche-inventaire input {
-  width: 100%;
-  max-width: 450px;
-  padding: 12px 15px;
-  border: 1px solid #ddd;
-  border-radius: 8px;
-  font-size: 14px;
-  box-sizing: border-box;
-}
-
-/*Les statistique des inventaire*/
-.statistiques-inventaires {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
-  margin-bottom: 25px;
-}
-
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  padding: 20px;
-  background: white;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.stat-icon {
-  font-size: 30px;
-}
-
-.stat-card p {
-  margin: 0 0 8px;
-  color: #777;
-}
-
-.stat-card h2 {
-  margin: 0;
-  font-size: 25px;
-}
-
-@media (max-width: 700px) {
-  .statistiques-inventaires {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-}
-
-
-/* <!--Validation des inventaire --> */
-.validation-section {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  padding: 18px;
-  margin: 20px 0;
-  background: #f8f9fa;
-  border-radius: 8px;
-}
-
-.validation-section p {
-  margin-bottom: 0;
-  color: #777;
-}
-
-.btn-valider {
-  background: #198754;
-  font-weight: bold;
-}
-
-.btn-valider:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.inventaire-valide {
-  padding: 15px;
-  margin: 20px 0;
-  background: #d1e7dd;
-  color: #0f5132;
-  border-radius: 8px;
-  font-weight: bold;
-}
-
-@media (max-width: 600px) {
-  .validation-section {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-
-.ecart-positif {
-  color: #198754;
-  font-weight: bold;
-}
-
-.ecart-negatif {
-  color: #dc3545;
-  font-weight: bold;
-}
-
-.ecart-nul {
-  color: #198754;
-  font-weight: bold;
-}
-
-.btn-enregistrer {
-  background: #0d6efd;
-  padding: 7px 10px;
-  margin-left: 6px;
-  border-radius: 6px;
-}
-
-.detail-inventaire input {
-  width: 90px;
-  padding: 8px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-}
-
-.detail-inventaire {
-  background: white;
-  padding: 20px;
-  border-radius: 10px;
-  margin-bottom: 25px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.detail-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  margin-bottom: 20px;
-}
-
-.detail-header h2 {
-  margin: 0 0 8px;
-}
-
-.detail-header p {
-  color: #777;
-  margin: 0;
-}
-
-.inventaires-page {
-  padding: 24px;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  margin-bottom: 25px;
-  margin-top: 50px;
-}
-
-.page-header h1 {
-  margin: 0 0 8px;
-}
-
-.page-header p {
-  color: #777;
-  margin: 0;
-}
-
-button {
-  padding: 11px 16px;
-  border: none;
-  border-radius: 7px;
-  background: #198754;
-  color: white;
-  cursor: pointer;
-}
-.btn-voir {
-  background: #0d6efd;
-  padding: 7px 14px;
-  border-radius: 6px;
-}
-
-.formulaire {
-  background: rgb(199, 194, 194);
-  padding: 20px;
-  border-radius: 10px;
-  margin-bottom: 25px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.formulaire h2 {
-  margin-top: 0;
-}
-
-.formulaire label {
-  display: block;
-  margin-bottom: 8px;
-}
-
-.formulaire input {
-  width: 100%;
-  padding: 12px;
-  border: 1px solid #ddd;
-  border-radius: 7px;
-  box-sizing: border-box;
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 15px;
-}
-
-.form-actions button:first-child {
-  background: #6c757d;
-}
-
-.table-container {
-  background: white;
-  border-radius: 10px;
-  overflow-x: auto;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 600px;
-}
-
-th,
-td {
-  padding: 15px;
-  text-align: left;
-  border-bottom: 1px solid #eee;
-}
-
-th {
-  background: #f8f9fa;
-}
-
-.badge-valide,
-.badge-brouillon {
-  padding: 6px 10px;
-  border-radius: 20px;
-  font-size: 13px;
-}
-
-.badge-valide {
-  background: #d1e7dd;
-  color: #0f5132;
-}
-
-.badge-brouillon {
-  background: #fff3cd;
-  color: #856404;
-}
-
-.vide {
-  text-align: center;
-  padding: 40px 15px;
-}
-
-.message,
-.erreur,
-.succes {
-  margin: 15px 0;
-}
-
-.erreur {
-  color: #dc3545;
-}
-
-.succes {
-  color: #198754;
-}
-
-@media (max-width: 600px) {
-  .inventaires-page {
-    padding: 15px;
-  }
-
-  .page-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
+.page-inventaires { display: grid; min-width: 0; gap: var(--gf-space-6); }
+.statistiques { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--gf-space-4); }
+.section-inventaires, .detail-inventaire { display: grid; min-width: 0; gap: var(--gf-space-4); padding: var(--gf-space-5); border: 1px solid var(--gf-color-border); border-radius: var(--gf-radius-md); background: var(--gf-color-surface); box-shadow: var(--gf-shadow-sm); }
+.zone-validation { display: flex; align-items: center; justify-content: space-between; gap: var(--gf-space-4); padding: var(--gf-space-4); border: 1px solid #d9e9dd; border-radius: var(--gf-radius-sm); background: #f2f8f3; }
+.zone-validation strong { color: var(--gf-color-ink); }
+.zone-validation p { margin: var(--gf-space-1) 0 0; color: var(--gf-color-muted); font-size: var(--gf-text-sm); }
+.reference { color: var(--gf-color-brand-700); }
+.champ-comptage { display: flex; min-width: min(100%, 13rem); flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--gf-space-2); }
+.champ-comptage input { width: 6rem; min-height: 2.5rem; padding: 0.5rem; border: 1px solid var(--gf-color-border); border-radius: var(--gf-radius-sm); text-align: right; }
+.champ-comptage input:disabled { background: #f4f6f4; color: var(--gf-color-muted); }
+.formulaire-inventaire { display: grid; gap: var(--gf-space-5); }
+.actions-formulaire { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gf-space-2); }
+@media (max-width: 47.999rem) { .page-inventaires { gap: var(--gf-space-4); } .section-inventaires, .detail-inventaire { padding: var(--gf-space-3); } .zone-validation { align-items: stretch; flex-direction: column; } .zone-validation :deep(button) { width: 100%; } .champ-comptage { justify-content: flex-end; } .champ-comptage input { flex: 1; width: 4.5rem; } .champ-comptage :deep(button) { flex: 0 0 auto; } .actions-formulaire :deep(button) { flex: 1 1 7rem; } }
 </style>

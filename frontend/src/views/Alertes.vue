@@ -1,113 +1,64 @@
 <template>
-  <div class="page-alertes">
-    <header class="entete">
-      <div>
-        <p class="surtitre">GESTION DES STOCKS</p>
-        <h1>Alertes de stock</h1>
-        <p class="description">
-          Identifiez les articles à réapprovisionner.
-        </p>
-      </div>
+  <main class="page-alertes">
+    <PageHeader title="Alertes de stock" description="Repérez les produits à réapprovisionner avant une rupture." eyebrow="Stocks">
+      <template #actions><BaseButton variant="secondary" icon="refresh" :loading="chargement" @click="chargerArticles">Actualiser</BaseButton></template>
+    </PageHeader>
 
-      <button class="bouton-actualiser" @click="chargerArticles">
-        Actualiser
-      </button>
-    </header>
-
-    <div v-if="erreur" class="message-erreur">
-      {{ erreur }}
-    </div>
-
-    <section class="statistiques">
-      <article class="carte-stat">
-        <span>Ruptures de stock</span>
-        <strong class="texte-rouge">{{ nombreRuptures }}</strong>
-      </article>
-
-      <article class="carte-stat">
-        <span>Stocks faibles</span>
-        <strong class="texte-orange">{{ nombreStocksFaibles }}</strong>
-      </article>
-
-      <article class="carte-stat">
-        <span>Total des alertes</span>
-        <strong>{{ articlesEnAlerte.length }}</strong>
-      </article>
+    <section class="statistiques" aria-label="Résumé des alertes">
+      <StatCard title="Ruptures" :value="nombreRuptures" :loading="chargement" tone="danger" icon="warning" />
+      <StatCard title="Stocks faibles" :value="nombreStocksFaibles" :loading="chargement" tone="warning" icon="box" />
+      <StatCard title="Total des alertes" :value="articlesEnAlerte.length" :loading="chargement" icon="info" />
     </section>
 
-    <section class="contenu">
-      <div class="barre-outils">
-        <input
-          v-model="recherche"
-          type="search"
-          placeholder="Rechercher un article..."
-          class="champ-recherche"
-        />
+    <section class="section-alertes" aria-label="Liste des alertes">
+      <SearchFilterBar v-model="recherche" label="Rechercher un article en alerte" placeholder="Référence ou nom de l’article" :loading="chargement">
+        <template #filters="{ disabled }">
+          <label class="filtre-alerte">Type d’alerte
+            <select v-model="filtre" :disabled="disabled"><option value="TOUTES">Toutes les alertes</option><option value="Rupture">Ruptures de stock</option><option value="Stock faible">Stocks faibles</option></select>
+          </label>
+        </template>
+      </SearchFilterBar>
 
-        <select v-model="filtre" class="champ-filtre">
-          <option value="TOUTES">Toutes les alertes</option>
-          <option value="Rupture">Ruptures de stock</option>
-          <option value="Stock faible">Stocks faibles</option>
-        </select>
-      </div>
-
-      <div v-if="chargement" class="etat">
-        Chargement des alertes...
-      </div>
-
-      <div v-else-if="!articlesEnAlerteFiltres.length" class="etat-vide">
-        <div class="icone-vide">✓</div>
-        <h2>Aucune alerte à afficher</h2>
-        <p>
-          Aucun article ne correspond aux alertes sélectionnées.
-        </p>
-      </div>
-
-      <div v-else class="tableau-conteneur">
-        <table>
-          <thead>
-            <tr>
-              <th>Référence</th>
-              <th>Article</th>
-              <th>Stock disponible</th>
-              <th>Stock minimum</th>
-              <th>État</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <tr
-              v-for="article in articlesEnAlerteFiltres"
-              :key="article.id"
-            >
-              <td class="reference">{{ article.reference }}</td>
-              <td class="nom-article">{{ article.nom }}</td>
-              <td class="quantite">
-                {{ article.stock_disponible }}
-                {{ article.unite }}
-              </td>
-              <td>
-                {{ article.stock_minimum }}
-                {{ article.unite }}
-              </td>
-              <td>
-                <span
-                  class="badge"
-                  :class="article.etat_stock === 'Rupture' ? 'rupture' : 'faible'"
-                >
-                  {{ article.etat_stock }}
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <StatePanel v-if="erreur" state="error" title="Alertes indisponibles" :message="erreur" @retry="chargerArticles" />
+      <DataTable
+        v-else
+        :columns="[
+          { key: 'reference', label: 'Référence' },
+          { key: 'nom', label: 'Article' },
+          { key: 'stock_disponible', label: 'Stock disponible', align: 'right' },
+          { key: 'stock_minimum', label: 'Seuil minimum', align: 'right' },
+          { key: 'etat_stock', label: 'État' },
+        ]"
+        :rows="articlesEnAlerteFiltres"
+        row-key="id"
+        caption="Articles nécessitant une attention"
+        :loading="chargement"
+        empty-title="Aucune alerte à afficher"
+        empty-message="Aucun article ne correspond aux alertes et filtres sélectionnés."
+      >
+        <template #cell-reference="{ row }"><strong class="reference">{{ row.reference }}</strong></template>
+        <template #cell-nom="{ row }"><strong>{{ row.nom }}</strong></template>
+        <template #cell-stock_disponible="{ row }">{{ row.stock_disponible }} {{ row.unite }}</template>
+        <template #cell-stock_minimum="{ row }">{{ row.stock_minimum }} {{ row.unite }}</template>
+        <template #cell-etat_stock="{ row }"><BaseBadge :variant="row.etat_stock === 'Rupture' ? 'danger' : 'warning'" dot>{{ row.etat_stock }}</BaseBadge></template>
+      </DataTable>
     </section>
-  </div>
+  </main>
 </template>
 
 <script setup>
+defineOptions({ name: 'VueAlertesStock' })
+
 import { ref, computed, onMounted } from 'vue'
+import {
+  BaseBadge,
+  BaseButton,
+  DataTable,
+  PageHeader,
+  SearchFilterBar,
+  StatePanel,
+  StatCard,
+} from '../components/ui/index.js'
 import api from '../services/api'
 
 const articles = ref([])
@@ -168,7 +119,7 @@ async function chargerArticles() {
     articles.value = Array.isArray(reponse.data)
       ? reponse.data
       : reponse.data.results || []
-  } catch (e) {
+  } catch {
     erreur.value =
       "Impossible de charger les alertes. Vérifie que Django fonctionne."
   } finally {
@@ -180,246 +131,11 @@ onMounted(chargerArticles)
 </script>
 
 <style scoped>
-* {
-  box-sizing: border-box;
-}
-
-.page-alertes {
-  min-height: 100vh;
-  padding: 30px;
-  padding-bottom: 100px;
-  background: #f5f7fb;
-  color: #172033;
-  font-family: Arial, sans-serif;
-}
-
-.entete {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 20px;
-  margin-bottom: 28px;
-  margin-top: 50px;
-}
-
-.surtitre {
-  color: #64748b;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 1.5px;
-  margin: 0 0 8px;
-}
-
-h1 {
-  margin: 0;
-  font-size: 30px;
-}
-
-.description {
-  margin-top: 8px;
-  color: #64748b;
-  font-size: 14px;
-}
-
-.bouton-actualiser {
-  border: 1px solid #dbe2ea;
-  border-radius: 9px;
-  padding: 11px 15px;
-  background: white;
-  cursor: pointer;
-  font-weight: 700;
-}
-
-.statistiques {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  margin-bottom: 24px;
-}
-
-.carte-stat,
-.contenu {
-  background: white;
-  border: 1px solid #e7ebf2;
-  border-radius: 14px;
-}
-
-.carte-stat {
-  padding: 22px;
-}
-
-.carte-stat span {
-  display: block;
-  color: #64748b;
-  font-size: 13px;
-  margin-bottom: 12px;
-}
-
-.carte-stat strong {
-  font-size: 28px;
-}
-
-.texte-rouge {
-  color: #dc2626;
-}
-
-.texte-orange {
-  color: #d97706;
-}
-
-.contenu {
-  padding: 22px;
-}
-
-.barre-outils {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.champ-recherche,
-.champ-filtre {
-  padding: 12px 14px;
-  border: 1px solid #dbe2ea;
-  border-radius: 9px;
-  background: white;
-  font-size: 14px;
-}
-
-.champ-recherche {
-  flex: 1;
-  min-width: 0;
-}
-
-.champ-filtre {
-  max-width: 220px;
-}
-
-.tableau-conteneur {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  white-space: nowrap;
-  font-size: 13px;
-}
-
-th {
-  background: #f8fafc;
-  color: #64748b;
-  text-align: left;
-  font-weight: 700;
-}
-
-th,
-td {
-  padding: 15px 12px;
-  border-bottom: 1px solid #edf0f5;
-}
-
-.reference {
-  color: #2563eb;
-  font-weight: 700;
-}
-
-.nom-article {
-  font-weight: 700;
-}
-
-.quantite {
-  font-weight: 700;
-}
-
-.badge {
-  display: inline-block;
-  border-radius: 20px;
-  padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.rupture {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.faible {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.etat,
-.etat-vide {
-  padding: 40px 15px;
-  text-align: center;
-  color: #64748b;
-}
-
-.etat-vide h2 {
-  color: #172033;
-}
-
-.icone-vide {
-  display: inline-grid;
-  place-items: center;
-  width: 45px;
-  height: 45px;
-  border-radius: 50%;
-  background: #dcfce7;
-  color: #166534;
-  font-size: 25px;
-}
-
-.message-erreur {
-  padding: 12px;
-  margin-bottom: 20px;
-  border-radius: 8px;
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-@media (max-width: 700px) {
-  .page-alertes {
-    padding: 18px 12px 100px;
-  }
-
-  .entete {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  h1 {
-    font-size: 25px;
-  }
-
-  .statistiques {
-    gap: 9px;
-  }
-
-  .carte-stat {
-    padding: 14px 10px;
-  }
-
-  .carte-stat span {
-    font-size: 11px;
-  }
-
-  .carte-stat strong {
-    font-size: 22px;
-  }
-
-  .contenu {
-    padding: 12px;
-  }
-
-  .barre-outils {
-    flex-direction: column;
-  }
-
-  .champ-filtre {
-    max-width: none;
-  }
-}
+.page-alertes { display: grid; min-width: 0; gap: var(--gf-space-6); }
+.statistiques { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--gf-space-4); }
+.section-alertes { display: grid; min-width: 0; gap: var(--gf-space-4); padding: var(--gf-space-5); border: 1px solid var(--gf-color-border); border-radius: var(--gf-radius-md); background: var(--gf-color-surface); box-shadow: var(--gf-shadow-sm); }
+.filtre-alerte { display: grid; min-width: min(100%, 12rem); gap: var(--gf-space-1); color: var(--gf-color-muted); font-size: var(--gf-text-xs); font-weight: 650; }
+.filtre-alerte select { width: 100%; }
+.reference { color: var(--gf-color-brand-700); }
+@media (max-width: 47.999rem) { .page-alertes { gap: var(--gf-space-4); } .section-alertes { padding: var(--gf-space-3); } }
 </style>

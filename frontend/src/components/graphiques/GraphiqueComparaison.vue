@@ -6,10 +6,13 @@
         <p>Évolution sur les six derniers mois</p>
       </div>
 
-      <span class="badge-periode">6 mois</span>
+      <BaseBadge variant="info">6 mois</BaseBadge>
     </div>
 
-    <div class="graphique-contenu">
+    <p v-if="chargement" class="etat-graphique" role="status">Chargement des ventes et des achats…</p>
+    <p v-else-if="erreur" class="etat-graphique erreur-graphique" role="alert">{{ erreur }}</p>
+    <p v-else-if="!aDesOperations" class="etat-graphique">Aucune vente ni aucun achat sur les six derniers mois.</p>
+    <div v-else class="graphique-contenu">
       <Bar
         :data="donneesGraphique"
         :options="optionsGraphique"
@@ -21,6 +24,7 @@
 <script setup>
 import { computed } from 'vue'
 import { Bar } from 'vue-chartjs'
+import BaseBadge from '../ui/BaseBadge.vue'
 
 import {
   Chart as ChartJS,
@@ -45,8 +49,12 @@ const props = defineProps({
   donnees: {
     type: Array,
     default: () => []
-  }
+  },
+  chargement: { type: Boolean, default: false },
+  erreur: { type: String, default: '' },
 })
+
+const aDesOperations = computed(() => props.donnees.some(mois => mois.ventes > 0 || mois.achats > 0))
 
 const donneesGraphique = computed(() => ({
   labels: props.donnees.map(item => item.nom),
@@ -98,6 +106,7 @@ const optionsGraphique = {
     },
 
     x: {
+      ticks: { autoSkip: true, maxTicksLimit: 6, maxRotation: 0 },
       grid: {
         display: false
       }
@@ -108,55 +117,12 @@ const optionsGraphique = {
 
 
 <style scoped>
-.graphique-comparaison {
-  background: #ffffff;
-  border-radius: 16px;
-  padding: 22px;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.04);
-}
-
-.graphique-entete {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.graphique-entete h3 {
-  font-size: 17px;
-  color: #1f2937;
-  margin: 0 0 6px;
-}
-
-.graphique-entete p {
-  font-size: 13px;
-  color: #6b7280;
-  margin: 0;
-}
-
-.badge-periode {
-  background: #dcfce7;
-  color: #15803d;
-  padding: 7px 12px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.graphique-contenu {
-  position: relative;
-  height: 300px;
-}
-
-@media (max-width: 600px) {
-  .graphique-comparaison {
-    padding: 15px;
-  }
-
-  .graphique-contenu {
-    height: 240px;
-  }
-}
+.graphique-comparaison { min-width: 0; padding: var(--gf-space-5); border: 1px solid var(--gf-color-border); border-radius: var(--gf-radius-md); background: var(--gf-color-surface); box-shadow: var(--gf-shadow-sm); }
+.graphique-entete { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: var(--gf-space-3); margin-bottom: var(--gf-space-4); }
+.graphique-entete h3 { margin: 0; color: var(--gf-color-ink); font-size: var(--gf-text-md); }
+.graphique-entete p { margin: var(--gf-space-1) 0 0; color: var(--gf-color-muted); font-size: var(--gf-text-sm); }
+.graphique-contenu { position: relative; width: 100%; height: clamp(13rem, 30vw, 19rem); }
+.etat-graphique { display: grid; min-height: 10rem; place-items: center; padding: var(--gf-space-5); color: var(--gf-color-muted); text-align: center; }
+.erreur-graphique { color: var(--gf-color-danger); }
+@media (max-width: 48rem) { .graphique-comparaison { padding: var(--gf-space-4); } .graphique-contenu { height: 14rem; } }
 </style>

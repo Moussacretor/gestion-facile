@@ -111,6 +111,21 @@ class LigneInventaireSerializer(serializers.ModelSerializer):
             "ecart",
         ]
 
+    def validate(self, donnees):
+        """Une ligne ne peut associer qu'un article du tenant de son inventaire."""
+        article = donnees.get("article")
+        if article is None and self.instance is not None:
+            article = self.instance.article
+        if (
+            self.instance is not None
+            and article is not None
+            and article.entreprise_id != self.instance.inventaire.entreprise_id
+        ):
+            raise serializers.ValidationError({
+                "article": "L'article doit appartenir à l'entreprise de l'inventaire."
+            })
+        return donnees
+
     def validate_quantite_comptee(self, valeur):
         if valeur is None:
             raise serializers.ValidationError(

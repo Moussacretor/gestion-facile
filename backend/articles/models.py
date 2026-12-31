@@ -1,10 +1,23 @@
 from django.db import models
+
+from utilisateurs.models import Entreprise
+
+
 class Article(models.Model):
+
+    entreprise = models.ForeignKey(
+        Entreprise,
+        on_delete=models.PROTECT,
+        # NULL reste accepté pour simuler et rattacher les historiques anciens.
+        # Les créations API reçoivent toujours l'entreprise active depuis la session.
+        null=True,
+        blank=True,
+        related_name="articles",
+    )
 
 
     reference = models.CharField(
         max_length=20,
-        unique=True,
         blank=True
     )
 
@@ -81,6 +94,13 @@ class Article(models.Model):
         return f"{self.reference} - {self.nom}"
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entreprise", "reference"],
+                condition=models.Q(entreprise__isnull=False),
+                name="unique_reference_article_par_entreprise",
+            ),
+        ]
         ordering = ["-date_creation"]
         verbose_name = "Article"
         verbose_name_plural = "Articles"

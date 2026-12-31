@@ -35,14 +35,15 @@
         </div>
       </div>
 
-      <div class="menu-carte">
+      <RouterLink to="/tresorerie" class="menu-carte">
         <div class="menu-icone">💰</div>
         <div class="menu-infos">
           <h3>Trésorerie</h3>
           <p>Suivre les entrées et sorties d'argent.</p>
-          <small>Bientôt disponible</small>
+          <small>Ouvrir le module</small>
         </div>
-      </div>
+        <span class="fleche">›</span>
+      </RouterLink>
 
       <div class="menu-carte">
         <div class="menu-icone">⚙️</div>
@@ -57,6 +58,10 @@
 
   </div>
 </template>
+
+<script setup>
+defineOptions({ name: 'VuePlus' })
+</script>
 
 <style scoped>
 .plus-page {

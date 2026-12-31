@@ -2,9 +2,19 @@ from articles.models import Article
 
 from django.db import models
 from fournisseurs.models import Fournisseur
+from django.db.models import Q
+from utilisateurs.models import Entreprise
 
 
 class Achat(models.Model):
+
+    entreprise = models.ForeignKey(
+        Entreprise,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="achats",
+    )
 
     MODES_PAIEMENT = [
         ('ESPECES', 'Espèces'),
@@ -67,6 +77,13 @@ class Achat(models.Model):
         return self.numero or "Nouvel achat"
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entreprise", "numero"],
+                condition=Q(entreprise__isnull=False),
+                name="unique_numero_achat_par_entreprise",
+            ),
+        ]
         ordering = ['-date_achat']
         verbose_name = "Achat"
         verbose_name_plural = "Achats"

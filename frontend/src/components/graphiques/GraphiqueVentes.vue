@@ -6,10 +6,13 @@
         <p>Chiffre d'affaires des 30 derniers jours</p>
       </div>
 
-      <span class="badge-periode">30 jours</span>
+      <BaseBadge variant="info">30 jours</BaseBadge>
     </div>
 
-    <div class="graphique-contenu">
+    <p v-if="chargement" class="etat-graphique" role="status">Chargement des ventes…</p>
+    <p v-else-if="erreur" class="etat-graphique erreur-graphique" role="alert">{{ erreur }}</p>
+    <p v-else-if="!aDesVentes" class="etat-graphique">Aucune vente enregistrée sur les 30 derniers jours.</p>
+    <div v-else class="graphique-contenu">
       <Line
         :data="donneesGraphique"
         :options="optionsGraphique"
@@ -24,6 +27,7 @@
 <script setup>
 import { computed } from 'vue'
 import { Line } from 'vue-chartjs'
+import BaseBadge from '../ui/BaseBadge.vue'
 
 import {
   Chart as ChartJS,
@@ -53,49 +57,55 @@ const props = defineProps({
   ventes: {
     type: Array,
     default: () => []
-  }
+  },
+  chargement: { type: Boolean, default: false },
+  erreur: { type: String, default: '' },
 })
 
-// Préparer les 30 derniers jours
+const FUSEAU_METIER = 'Africa/Bamako'
+
+function cleDateMetier(date) {
+  const parties = new Intl.DateTimeFormat('en-CA', {
+    timeZone: FUSEAU_METIER,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const obtenir = type => parties.find(partie => partie.type === type)?.value
+  return `${obtenir('year')}-${obtenir('month')}-${obtenir('day')}`
+}
+
+// Prépare les 30 jours calendaires de Bamako en regroupant les ventes en un seul passage.
 const jours = computed(() => {
+  const aujourdHui = cleDateMetier(new Date())
+  const [annee, mois, jour] = aujourdHui.split('-').map(Number)
+  const indexParDate = new Map()
   const resultat = []
-  const aujourdHui = new Date()
 
   for (let i = 29; i >= 0; i--) {
-    const date = new Date(aujourdHui)
-    date.setDate(aujourdHui.getDate() - i)
+    const date = new Date(Date.UTC(annee, mois - 1, jour - i))
+    const dateISO = date.toISOString().slice(0, 10)
 
-    const dateISO = [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, '0'),
-      String(date.getDate()).padStart(2, '0')
-    ].join('-')
-
+    indexParDate.set(dateISO, resultat.length)
     resultat.push({
       date: dateISO,
       montant: 0
     })
   }
 
-  // Regrouper les ventes par jour
+  // Les dates API sont converties dans le fuseau métier avant agrégation.
   props.ventes.forEach(vente => {
     const date = new Date(vente.date_vente)
-
-    const dateISO = [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, '0'),
-      String(date.getDate()).padStart(2, '0')
-    ].join('-')
-
-    const jour = resultat.find(item => item.date === dateISO)
-
-    if (jour) {
-      jour.montant += Number(vente.montant_total) || 0
-    }
+    if (Number.isNaN(date.getTime())) return
+    const dateISO = cleDateMetier(date)
+    const index = indexParDate.get(dateISO)
+    if (index !== undefined) resultat[index].montant += Number(vente.montant_total) || 0
   })
 
   return resultat
 })
+
+const aDesVentes = computed(() => jours.value.some(jour => jour.montant > 0))
 
 // Données du graphique
 const donneesGraphique = computed(() => ({
@@ -149,6 +159,7 @@ const optionsGraphique = {
     },
 
     x: {
+      ticks: { autoSkip: true, maxTicksLimit: 6, maxRotation: 0 },
       grid: {
         display: false
       }
@@ -158,55 +169,12 @@ const optionsGraphique = {
 </script>
 
 <style scoped>
-.graphique-ventes {
-  background: #ffffff;
-  border-radius: 16px;
-  padding: 22px;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.04);
-}
-
-.graphique-entete {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.graphique-entete h3 {
-  font-size: 17px;
-  color: #1f2937;
-  margin: 0 0 6px;
-}
-
-.graphique-entete p {
-  font-size: 13px;
-  color: #6b7280;
-  margin: 0;
-}
-
-.badge-periode {
-  background: #dcfce7;
-  color: #15803d;
-  padding: 7px 12px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.graphique-contenu {
-  position: relative;
-  height: 300px;
-}
-
-@media (max-width: 600px) {
-  .graphique-ventes {
-    padding: 15px;
-  }
-
-  .graphique-contenu {
-    height: 240px;
-  }
-}
+.graphique-ventes { min-width: 0; padding: var(--gf-space-5); border: 1px solid var(--gf-color-border); border-radius: var(--gf-radius-md); background: var(--gf-color-surface); box-shadow: var(--gf-shadow-sm); }
+.graphique-entete { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: var(--gf-space-3); margin-bottom: var(--gf-space-4); }
+.graphique-entete h3 { margin: 0; color: var(--gf-color-ink); font-size: var(--gf-text-md); }
+.graphique-entete p { margin: var(--gf-space-1) 0 0; color: var(--gf-color-muted); font-size: var(--gf-text-sm); }
+.graphique-contenu { position: relative; width: 100%; height: clamp(13rem, 30vw, 19rem); }
+.etat-graphique { display: grid; min-height: 10rem; place-items: center; padding: var(--gf-space-5); color: var(--gf-color-muted); text-align: center; }
+.erreur-graphique { color: var(--gf-color-danger); }
+@media (max-width: 48rem) { .graphique-ventes { padding: var(--gf-space-4); } .graphique-contenu { height: 14rem; } }
 </style>

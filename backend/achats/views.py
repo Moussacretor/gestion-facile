@@ -1,13 +1,14 @@
 from django.db import transaction
 
 from rest_framework import viewsets
-from rest_framework.permissions import AllowAny
 from rest_framework.exceptions import ValidationError
 
 from .models import Achat, PaiementAchat
 from .serializers import AchatSerializer, PaiementAchatSerializer
 from stocks.models import MouvementStock
 from articles.models import Article
+from utilisateurs.permissions import PermissionEntreprise, obtenir_appartenance_active
+from utilisateurs.tenancy import filtrer_queryset_entreprise
 
 
 class AchatViewSet(viewsets.ModelViewSet):
@@ -20,7 +21,20 @@ class AchatViewSet(viewsets.ModelViewSet):
 
     serializer_class = AchatSerializer
 
-    permission_classes = [AllowAny]
+    permission_classes = [PermissionEntreprise]
+
+    def get_queryset(self):
+        """Limite les achats consultables à l'entreprise active de la session."""
+        appartenance = obtenir_appartenance_active(self.request)
+        return filtrer_queryset_entreprise(
+            super().get_queryset(),
+            appartenance.entreprise_id if appartenance else None,
+        )
+
+    def perform_create(self, serializer):
+        # La relation tenant est imposée par le serveur, pas par l'identifiant reçu.
+        appartenance = obtenir_appartenance_active(self.request)
+        serializer.save(entreprise=appartenance.entreprise)
 
     http_method_names = [
         "get",
@@ -43,10 +57,21 @@ class AchatViewSet(viewsets.ModelViewSet):
                 )
             })
 
+        # Contrôler toutes les relations avant de corriger le moindre stock.
+        lignes = list(instance.lignes.select_related("article"))
+        if any(
+            ligne.achat_id != instance.pk
+            or ligne.article.entreprise_id != instance.entreprise_id
+            for ligne in lignes
+        ):
+            raise ValidationError(
+                "Une ligne de cet achat référence un article d'une autre entreprise."
+            )
+
         # Récupérer les quantités achetées
         quantites = {}
 
-        for ligne in instance.lignes.all():
+        for ligne in lignes:
 
             article_id = ligne.article_id
 
@@ -57,6 +82,7 @@ class AchatViewSet(viewsets.ModelViewSet):
 
         # Verrouiller les articles concernés
         articles = Article.objects.select_for_update().filter(
+            entreprise_id=instance.entreprise_id,
             id__in=quantites.keys()
         )
 
@@ -107,7 +133,7 @@ class PaiementAchatViewSet(viewsets.ModelViewSet):
 
     serializer_class = PaiementAchatSerializer
 
-    permission_classes = [AllowAny]
+    permission_classes = [PermissionEntreprise]
 
     http_method_names = [
         "get",
@@ -117,7 +143,11 @@ class PaiementAchatViewSet(viewsets.ModelViewSet):
     ]
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        appartenance = obtenir_appartenance_active(self.request)
+        queryset = filtrer_queryset_entreprise(
+            super().get_queryset(),
+            appartenance.entreprise_id if appartenance else None,
+        )
 
         achat_id = self.request.query_params.get("achat")
 

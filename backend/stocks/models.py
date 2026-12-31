@@ -71,6 +71,14 @@ class MouvementStock(models.Model):
 
 class Inventaire(models.Model):
 
+    entreprise = models.ForeignKey(
+        "utilisateurs.Entreprise",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="inventaires",
+    )
+
     STATUTS = [
         ("BROUILLON", "En cours"),
         ("VALIDE", "Validé"),

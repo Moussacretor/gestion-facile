@@ -1,0 +1,13 @@
+// Point d'entrée commun pour importer les briques d'interface réutilisables.
+export { default as BaseBadge } from './BaseBadge.vue'
+export { default as BaseButton } from './BaseButton.vue'
+export { default as BaseModal } from './BaseModal.vue'
+export { default as ConfirmDialog } from './ConfirmDialog.vue'
+export { default as DataTable } from './DataTable.vue'
+export { default as FormField } from './FormField.vue'
+export { default as Icon } from './Icon.vue'
+export { default as PageHeader } from './PageHeader.vue'
+export { default as SearchFilterBar } from './SearchFilterBar.vue'
+export { default as StatePanel } from './StatePanel.vue'
+export { default as StatCard } from './StatCard.vue'
+export { default as Toast } from './Toast.vue'

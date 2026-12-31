@@ -5,7 +5,8 @@ from .models import Vente, LigneVente, PaiementVente
 from articles.models import Article
 from stocks.models import MouvementStock
 
-from tresorerie.models import CompteTresorerie, MouvementTresorerie
+from tresorerie.services import enregistrer_paiement_vente
+from utilisateurs.tenancy import valider_meme_entreprise
 
 
 class LigneVenteSerializer(serializers.ModelSerializer):
@@ -46,6 +47,8 @@ class PaiementVenteSerializer(serializers.ModelSerializer):
 
 class VenteSerializer(serializers.ModelSerializer):
 
+    cree_par = serializers.PrimaryKeyRelatedField(read_only=True)
+
     lignes = LigneVenteSerializer(many=True)
     paiements = PaiementVenteSerializer(many=True, read_only=True)
 
@@ -63,6 +66,7 @@ class VenteSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "numero",
+            "cree_par",
             "client",
             "client_nom",
             "date_vente",
@@ -77,11 +81,31 @@ class VenteSerializer(serializers.ModelSerializer):
 
         read_only_fields = [
             "numero",
+            "cree_par",
             "date_vente",
             "montant_total",
             "reste_a_payer",
             "statut",
         ]
+
+    def to_internal_value(self, data):
+        """Refuse explicitement toute tentative client de falsifier le créateur."""
+        if "cree_par" in data or "cree_par_id" in data:
+            raise serializers.ValidationError({
+                "cree_par": "Le créateur est défini automatiquement par le serveur."
+            })
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        """Empêche d'associer un client et des articles de tenants différents."""
+        client = attrs.get("client", self.instance.client if self.instance else None)
+        lignes = attrs.get("lignes")
+        if lignes is None and self.instance:
+            articles = [ligne.article for ligne in self.instance.lignes.select_related("article")]
+        else:
+            articles = [ligne["article"] for ligne in (lignes or [])]
+        valider_meme_entreprise(self.instance, client, *articles)
+        return attrs
 
     @transaction.atomic
     def create(self, validated_data):
@@ -94,6 +118,12 @@ class VenteSerializer(serializers.ModelSerializer):
             )
 
         montant_paye = validated_data.get("montant_paye", 0)
+        # Le ViewSet pourra injecter l'entreprise sans l'exposer dans le payload client.
+        valider_meme_entreprise(
+            validated_data.get("entreprise"),
+            validated_data.get("client"),
+            *(ligne["article"] for ligne in lignes_data),
+        )
 
         # Vérifier les doublons
         articles_ids = [ligne["article"].id for ligne in lignes_data]
@@ -169,7 +199,6 @@ class VenteSerializer(serializers.ModelSerializer):
         )
         
         # Enregistrer le paiement initial
-        # Enregistrer le paiement initial
         if montant_paye > 0:
 
             paiement = PaiementVente.objects.create(
@@ -179,43 +208,8 @@ class VenteSerializer(serializers.ModelSerializer):
                 observation="Paiement initial à la création de la vente"
             )
 
-            # Correspondance entre le mode de paiement et le compte
-            types_comptes = {
-                "ESPECES": "CAISSE",
-                "BANQUE": "BANQUE",
-                "MOBILE_MONEY": "MOBILE_MONEY",
-            }
-
-            type_compte = types_comptes[vente.mode_paiement]
-
-            # Récupérer et verrouiller le compte
-            try:
-                compte = CompteTresorerie.objects.select_for_update().get(
-                    type_compte=type_compte,
-                    actif=True
-                )
-            except CompteTresorerie.DoesNotExist:
-                raise serializers.ValidationError(
-                    {
-                        "mode_paiement": (
-                            "Aucun compte de trésorerie actif "
-                            "pour ce mode de paiement."
-                        )
-                    }
-                )
-
-            # Enregistrer l'entrée d'argent
-            MouvementTresorerie.objects.create(
-                compte=compte,
-                type_mouvement="ENTREE",
-                montant=montant_paye,
-                libelle=f"Paiement initial de la vente {vente.numero}",
-                paiement_vente=paiement
-            )
-
-            # Mettre à jour le solde du compte
-            compte.solde += montant_paye
-            compte.save(update_fields=["solde"])
+            # Le service relie ce paiement à une entrée et empêche le double enregistrement.
+            enregistrer_paiement_vente(paiement)
 
         # Créer les lignes et les sorties de stock
         for ligne in lignes_data:
